@@ -16,7 +16,7 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
-from role_builder.mcp_server.tools import admin, corpus, discovery, status, submission
+from role_builder.mcp_server.tools import admin, corpus, discovery, result, status, submission
 
 # streamable_http_path="/" : monté sur /mcp (main.py), l'endpoint réel est
 # alors /mcp — sans ça FastMCP ajoute son propre /mcp et le tout serait servi
@@ -65,6 +65,11 @@ mcp.add_tool(
         "Références docflow des transcripts déjà déposés (jamais de contenu) ; "
         "only_new avec curseur par appelant."
     ),
+)
+mcp.add_tool(
+    result.get_result,
+    name="roles__get_result",
+    description="État d'une vidéo et son transcript complet, lisible jusqu'à expiration.",
 )
 mcp.add_tool(
     admin.cancel_request,
