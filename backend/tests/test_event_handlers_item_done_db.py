@@ -34,21 +34,9 @@ ADMIN_DSN = os.environ.get(
 
 TENANT_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
-ALL_MIGRATIONS = (
-    "0001_initial_schema.sql",
-    "0002_vault_secret_name.sql",
-    "0003_vault_user_credentials.sql",
-    "0004_vault_github_integrations.sql",
-    "0005_acquisition_requests.sql",
-    "0006_drop_synthesis_tables.sql",
-    "0007_acquisition_facade.sql",
-    "0008_upload_intake.sql",
-    "0009_user_wallets_secrets.sql",
-    "0010_drop_vault_secret_name.sql",
-    "0011_drop_role_projects.sql",
-    "0012_audio_path.sql",
-    "0013_drop_upload_intake.sql",
-)
+# Découverte et non liste figée : une migration oubliée dans la liste testerait
+# en silence un schéma en retard sur celui que le backend applique au démarrage.
+ALL_MIGRATIONS = tuple(sorted(p.name for p in MIGRATIONS_DIR.glob("[0-9]*.sql")))
 
 
 async def _postgres_reachable() -> bool:

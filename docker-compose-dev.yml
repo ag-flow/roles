@@ -65,6 +65,7 @@ services:
       # pour un backend lancé hors compose (ex. `uvicorn --reload` en local).
       AUDIO_VOLUME_DIR: ${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
       AUDIO_VOLUME_HOST_DIR: ${AUDIO_VOLUME_HOST_DIR:?AUDIO_VOLUME_HOST_DIR doit être posé dans .env (chemin HOST du volume audio partagé scraper/worker/backend, cf. .env.example) — ne JAMAIS lui donner de défaut, voir commentaire ci-dessus}
+      RESULT_RETENTION_DAYS: ${RESULT_RETENTION_DAYS:-30}
       # Clés SaaS de transcription
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}

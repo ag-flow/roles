@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # UUID stable du tenant unique en MVP mono-user. À retirer quand le multi-tenant
@@ -76,6 +76,12 @@ class Settings(BaseSettings):
     # arbitraire à côté de périodes paramétrées inviterait un « pourquoi
     # celle-ci est différente » que personne ne pourrait trancher.
     audio_sweep_interval_min: int = 60
+
+    # V3 — rétention des résultats de transcription, en jours. Au-delà, le
+    # résultat est définitivement supprimé et le retranscrire se paie à
+    # nouveau. Plancher à 1 : il doit couvrir l'horizon de rejeu du webhook
+    # (8 h 31, cadrage V3), sinon un appelant prévenu tard ne trouverait rien.
+    result_retention_days: int = Field(default=30, ge=1)
 
     # Sprint 3 — Transcription (clés API SaaS, vides = fallback shared)
     openai_api_key: str = ""

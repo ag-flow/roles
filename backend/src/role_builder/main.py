@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -34,6 +35,7 @@ from role_builder.routes import (
 )
 from role_builder.services.deposit.factory import build_depositor
 from role_builder.services.deposit.worker import DepositWorker
+from role_builder.services.result_retention import ensure_partitions
 from role_builder.services.scheduler import RoleBuilderScheduler
 from role_builder.services.scraper_orchestrator import ScraperOrchestrator
 from role_builder.services.worker_manager import WorkerManager
@@ -109,6 +111,9 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
             _resolve_migrations_dir(), pool=db_pool.pool,
         )
         log.info("migrations.lifespan.applied", count=len(applied))
+        # Au démarrage et pas seulement chaque nuit : après un arrêt de plus
+        # d'une semaine, les partitions créées d'avance sont épuisées.
+        await ensure_partitions(today=dt.datetime.now(dt.UTC).date(), pool=db_pool.pool)
 
     stop = asyncio.Event()
     orchestrator_task: asyncio.Task[None] | None = None

@@ -15,12 +15,15 @@ from role_builder.db_helpers import transcription_jobs as transcription_jobs_hel
 from role_builder.db_helpers import transcription_keys as keys_helper
 from role_builder.services.audio_sweeper import sweep_orphan_audio
 from role_builder.services.credit_monitor import poll_all_balances
+from role_builder.services.result_retention import ensure_partitions, purge_expired_results
 
 log = structlog.get_logger(__name__)
 
 _BALANCE_POLL_INTERVAL_HOURS = 1
 _RESET_SPEND_DAY = 1
 _CLEANUP_HOUR = 3
+_PARTITIONS_HOUR = 3
+_PARTITIONS_MINUTE = 30
 _TRANSCRIPTION_RECONCILE_INTERVAL_MIN = 2
 
 
@@ -67,6 +70,13 @@ class RoleBuilderScheduler:
             self._sweep_orphan_audio,
             IntervalTrigger(minutes=settings.audio_sweep_interval_min),
             id="sweep_orphan_audio",
+            replace_existing=True,
+        )
+        self._scheduler.add_job(
+            self._maintain_result_partitions,
+            # UTC explicite : les partitions sont découpées en jours UTC.
+            CronTrigger(hour=_PARTITIONS_HOUR, minute=_PARTITIONS_MINUTE, timezone=dt.UTC),
+            id="maintain_result_partitions",
             replace_existing=True,
         )
         self._scheduler.start()
@@ -116,6 +126,22 @@ class RoleBuilderScheduler:
                 log.info("scheduler.audio_orphans_swept", deleted=deleted)
         except Exception:
             log.exception("scheduler.sweep_orphan_audio_failed")
+
+    async def _maintain_result_partitions(self) -> None:
+        """Prépare les partitions à venir et supprime celles qui ont expiré.
+
+        Deux `try` séparés, volontairement : une création en échec ne doit pas
+        laisser le disque se remplir, ni une purge en échec priver le worker
+        de ses partitions."""
+        now = dt.datetime.now(dt.UTC)
+        try:
+            await ensure_partitions(today=now.date(), pool=self._pool)
+        except Exception:
+            log.exception("scheduler.ensure_partitions_failed")
+        try:
+            await purge_expired_results(now=now, pool=self._pool)
+        except Exception:
+            log.exception("scheduler.purge_expired_results_failed")
 
     async def _cleanup_revoked_secrets(self) -> None:
         """Best-effort : nettoyage des secrets vault liés à des credentials

@@ -147,3 +147,34 @@ def test_settings_compose_secrets_are_not_printable(
 
     assert "discriminant-pg-value" not in repr(s)
     assert s.postgres_password.get_secret_value() == "discriminant-pg-value"
+
+
+def test_result_retention_defaults_to_thirty_days(
+    monkeypatch: pytest.MonkeyPatch, stubbed_env: None
+) -> None:
+    from role_builder.config import Settings
+
+    monkeypatch.delenv("RESULT_RETENTION_DAYS", raising=False)
+    assert Settings(_env_file=None).result_retention_days == 30  # type: ignore[call-arg]
+
+
+def test_result_retention_is_read_from_environment(
+    monkeypatch: pytest.MonkeyPatch, stubbed_env: None
+) -> None:
+    from role_builder.config import Settings
+
+    monkeypatch.setenv("RESULT_RETENTION_DAYS", "7")
+    assert Settings(_env_file=None).result_retention_days == 7  # type: ignore[call-arg]
+
+
+def test_result_retention_below_one_day_is_refused(
+    monkeypatch: pytest.MonkeyPatch, stubbed_env: None
+) -> None:
+    """Zéro jour supprimerait un résultat avant que l'appelant ait pu le lire."""
+    from pydantic import ValidationError
+
+    from role_builder.config import Settings
+
+    monkeypatch.setenv("RESULT_RETENTION_DAYS", "0")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)  # type: ignore[call-arg]

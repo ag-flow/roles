@@ -7,6 +7,23 @@ on:
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
+    # Sans base joignable, les tests d'intégration se SAUTENT au lieu d'échouer :
+    # la CI restait verte sans en exécuter aucun.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: rb
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rb"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_ADMIN_URL: postgresql://rb:ci_only@localhost:5432/postgres
     defaults:
       run:
         working-directory: backend
@@ -47,6 +64,23 @@ jobs:
 
   worker-tests:
     runs-on: ubuntu-latest
+    # Sans base joignable, les tests d'intégration se SAUTENT au lieu d'échouer :
+    # la CI restait verte sans en exécuter aucun.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: rb
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rb"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_ADMIN_URL: postgresql://rb:ci_only@localhost:5432/postgres
     defaults:
       run:
         working-directory: docker/transcription-worker

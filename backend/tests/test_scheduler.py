@@ -49,15 +49,14 @@ def test_scheduler_instantiation(monkeypatch: pytest.MonkeyPatch, stubbed_env: N
 
 
 # ---------------------------------------------------------------------------
-# Test 2 — start() schedule 4 jobs
+# Test 2 — start() schedule tous les jobs
 # ---------------------------------------------------------------------------
 
 
-def test_scheduler_start_schedules_five_jobs(
+def test_scheduler_start_schedules_all_jobs(
     monkeypatch: pytest.MonkeyPatch, stubbed_env: None
 ) -> None:
-    """Après start(), 5 jobs enregistrés avec les ids attendus (tâche 6 :
-    sweep_orphan_audio rejoint les 4 jobs du Sprint 6)."""
+    """Après start(), tous les jobs périodiques sont enregistrés."""
     monkeypatch.setattr(
         "role_builder.services.scheduler.AsyncIOScheduler",
         _FakeAsyncIOScheduler,
@@ -75,6 +74,7 @@ def test_scheduler_start_schedules_five_jobs(
         "cleanup_revoked_secrets",
         "reconcile_dead_transcriptions",
         "sweep_orphan_audio",
+        "maintain_result_partitions",
     }
     assert rbs._started is True
 
@@ -118,7 +118,7 @@ def test_scheduler_start_idempotent(monkeypatch: pytest.MonkeyPatch, stubbed_env
     rbs.start()  # deuxième appel — no-op
 
     jobs = rbs.scheduler.get_jobs()
-    assert len(jobs) == 5
+    assert len(jobs) == 6
 
 
 # ---------------------------------------------------------------------------
@@ -249,3 +249,27 @@ async def test_scheduler_sweep_orphan_audio_survives_sweeper_error(
 
     rbs = RoleBuilderScheduler(pool=_StubPool())
     await rbs._sweep_orphan_audio()  # ne doit pas lever
+
+
+async def test_partition_maintenance_still_purges_when_creation_fails(
+    monkeypatch: pytest.MonkeyPatch, stubbed_env: None
+) -> None:
+    """Les deux gestes sont indépendants : l'échec de l'un n'arrête pas l'autre."""
+    from role_builder.services import scheduler as scheduler_module
+
+    purged: list[Any] = []
+
+    async def _boom(**_: Any) -> int:
+        raise RuntimeError("création impossible")
+
+    async def _purge(**kwargs: Any) -> int:
+        purged.append(kwargs["now"])
+        return 0
+
+    monkeypatch.setattr(scheduler_module, "ensure_partitions", _boom)
+    monkeypatch.setattr(scheduler_module, "purge_expired_results", _purge)
+
+    rbs = scheduler_module.RoleBuilderScheduler(pool=_StubPool())  # type: ignore[arg-type]
+    await rbs._maintain_result_partitions()
+
+    assert len(purged) == 1
