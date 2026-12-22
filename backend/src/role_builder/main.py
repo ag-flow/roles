@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import asyncpg
 import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -112,7 +113,13 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
         log.info("migrations.lifespan.applied", count=len(applied))
         # Au démarrage et pas seulement chaque nuit : après un arrêt de plus
         # d'une semaine, les partitions créées d'avance sont épuisées.
-        await ensure_partitions(today=dt.datetime.now(dt.UTC).date(), pool=db_pool.pool)
+        # Repli volontaire en cas d'échec : la partition par défaut reçoit les
+        # écritures et le planificateur réessaie chaque nuit. Refuser de
+        # démarrer couperait le service pour un défaut sans perte.
+        try:
+            await ensure_partitions(today=dt.datetime.now(dt.UTC).date(), pool=db_pool.pool)
+        except asyncpg.PostgresError:
+            log.exception("result_partitions.lifespan_failed")
 
     stop = asyncio.Event()
     orchestrator_task: asyncio.Task[None] | None = None

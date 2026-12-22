@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 import asyncpg
 import pytest
 
-from worker.db import store_result
+from worker.db import mark_job_failed, store_result
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "migrations"
 ADMIN_DSN = os.environ.get(
@@ -129,3 +129,35 @@ async def test_nul_character_and_nan_are_stored(pool: asyncpg.Pool) -> None:
 
     raw = await pool.fetchval("SELECT content FROM transcription_results")
     assert json.loads(raw) == {"text": "ab", "avg_logprob": None}
+
+
+async def _fail(pool: asyncpg.Pool, job_id: UUID) -> None:
+    await mark_job_failed(job_id, error="boom", error_history_entry={"message": "boom"}, pool=pool)
+
+
+async def test_failure_after_cancellation_keeps_job_cancelled(pool: asyncpg.Pool) -> None:
+    job_id, _ = await _seed_job(pool, status="cancelled")
+
+    await _fail(pool, job_id)
+
+    job = await pool.fetchrow("SELECT * FROM transcription_jobs WHERE id = $1", job_id)
+    assert (job["status"], job["error"], job["attempts"]) == ("cancelled", None, 0)
+
+
+async def test_failure_of_a_running_job_marks_it_failed(pool: asyncpg.Pool) -> None:
+    job_id, _ = await _seed_job(pool)
+
+    await _fail(pool, job_id)
+
+    job = await pool.fetchrow("SELECT * FROM transcription_jobs WHERE id = $1", job_id)
+    assert (job["status"], job["error"]) == ("failed", "boom")
+
+
+async def test_storing_twice_succeeds_without_duplicating_the_result(pool: asyncpg.Pool) -> None:
+    """Connexion perdue pendant le COMMIT : le nouvel essai trouve le travail déjà fait."""
+    job_id, item_id = await _seed_job(pool)
+    await _store(pool, job_id)
+
+    assert await _store(pool, job_id) is True
+
+    assert await _state(pool, job_id, item_id) == ("done", "transcribed", 1)

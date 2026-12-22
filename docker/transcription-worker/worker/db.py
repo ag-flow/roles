@@ -74,6 +74,8 @@ _COMPLETE_JOB_SQL = """
     RETURNING source_item_id, tenant_id
 """
 
+_JOB_STATUS_SQL = "SELECT status FROM transcription_jobs WHERE id = $1"
+
 _INSERT_RESULT_SQL = """
     INSERT INTO transcription_results (source_item_id, tenant_id, provider, content)
     VALUES ($1, $2, $3, $4::jsonb)
@@ -108,7 +110,10 @@ async def store_result(
             _COMPLETE_JOB_SQL, job_id, provider_used, cost_estimate_usd, cost_actual_usd
         )
         if job is None:
-            return False
+            # `done` : une tentative précédente a été validée mais sa réponse
+            # perdue avec la connexion. Le résultat existe, ce n'est pas un refus.
+            status = await conn.fetchval(_JOB_STATUS_SQL, job_id)
+            return status == "done"
         await conn.execute(
             _INSERT_RESULT_SQL, job["source_item_id"], job["tenant_id"], provider_used, payload
         )
@@ -116,6 +121,8 @@ async def store_result(
     return True
 
 
+# Même garde d'annulation que _COMPLETE_JOB_SQL : un échec survenu après
+# l'annulation ferait passer pour une panne ce que l'utilisateur a arrêté.
 _MARK_JOB_FAILED_SQL = """
     UPDATE transcription_jobs
     SET status = 'failed',
@@ -124,7 +131,7 @@ _MARK_JOB_FAILED_SQL = """
         attempts = attempts + 1,
         completed_at = now(),
         updated_at = now()
-    WHERE id = $3
+    WHERE id = $3 AND status IN ('claimed', 'processing')
 """
 
 
@@ -135,7 +142,7 @@ async def mark_job_failed(
     error_history_entry: dict[str, Any],
     pool: asyncpg.Pool,
 ) -> None:
-    """Append à error_history, incrémente attempts et set status='failed'."""
+    """Passe un job en cours à `failed` et trace l'erreur ; sans effet s'il est annulé."""
     payload = json.dumps(error_history_entry)
     async with pool.acquire() as conn:
         await conn.execute(_MARK_JOB_FAILED_SQL, error, payload, job_id)

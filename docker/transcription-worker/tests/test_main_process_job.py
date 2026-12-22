@@ -75,7 +75,7 @@ class _FailingProvider:
 
 @pytest.fixture()
 def stored(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    """Remplace store_result (éprouvé sur une vraie base dans test_store_result_db)."""
+    """Remplace l'écriture en base (éprouvé sur une vraie base dans test_store_result_db)."""
     from worker import main as wm
 
     calls: list[dict[str, Any]] = []
@@ -84,7 +84,7 @@ def stored(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         calls.append({"job_id": job_id, **kwargs})
         return True
 
-    monkeypatch.setattr(wm, "store_result", fake_store)
+    monkeypatch.setattr(wm, "store_with_retry", fake_store)
     return calls
 
 
@@ -214,7 +214,7 @@ async def test_audio_is_kept_when_storing_the_result_fails(
     async def failing_store(*_: Any, **__: Any) -> bool:
         raise ConnectionError("base injoignable")
 
-    monkeypatch.setattr(wm, "store_result", failing_store)
+    monkeypatch.setattr(wm, "store_with_retry", failing_store)
     audio_file = _write_audio(tmp_path)
 
     with pytest.raises(ConnectionError):
@@ -232,7 +232,7 @@ async def test_audio_is_kept_when_job_was_cancelled(
     async def refusing_store(*_: Any, **__: Any) -> bool:
         return False
 
-    monkeypatch.setattr(wm, "store_result", refusing_store)
+    monkeypatch.setattr(wm, "store_with_retry", refusing_store)
     audio_file = _write_audio(tmp_path)
 
     await wm.process_job(_job(audio_file), _StubProvider(), pool=object(), settings=wm.settings)

@@ -7,7 +7,8 @@ Cycle (cf. spec 04 § Architecture du worker) :
     update_worker_status(stopped) + close pool
 
 `process_job` lit l'audio depuis le volume local partagé avec le scraper, le
-passe au provider, puis écrit le transcript en base avec la clôture du job. `handle_error` classifie l'exception et trace dans `error_history`.
+passe au provider, puis écrit le transcript en base avec la clôture du job.
+`handle_error` classifie l'exception et trace dans `error_history`.
 """
 from __future__ import annotations
 
@@ -29,11 +30,11 @@ from worker.db import (
     claim_next_job,
     mark_job_failed,
     register_worker,
-    store_result,
     update_worker_status,
 )
 from worker.error_classifier import classify_error
 from worker.providers.base import TranscriptionProvider
+from worker.store_retry import store_with_retry
 
 log = structlog.get_logger(__name__)
 
@@ -103,7 +104,7 @@ async def process_job(
     cost = provider.estimate_cost(pivot.duration_s)
     pivot.metadata["cost_estimate_usd"] = cost
 
-    stored = await store_result(
+    stored = await store_with_retry(
         job["id"],
         content=pivot.to_dict(),
         provider_used=provider.name,
@@ -112,9 +113,8 @@ async def process_job(
         pool=pool,
     )
     if not stored:
-        # Job annulé pendant la transcription. L'audio est laissé au balayeur
-        # d'orphelins du backend plutôt que supprimé ici : une relance de la
-        # requête dans l'intervalle le retrouvera.
+        # Job annulé pendant la transcription. Rien n'a été stocké :
+        # l'audio est laissé au balayeur d'orphelins du backend.
         log.warning("transcription_result_discarded", job_id=str(job["id"]))
         return
 
