@@ -7,9 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-_DOWNLOADED_STATUSES = {"audio_ready", "queued_transcription", "transcribing", "transcribed",
-                        "depositing", "deposited"}
-_TRANSCRIBED_STATUSES = {"transcribed", "depositing", "deposited"}
+_DOWNLOADED_STATUSES = {"audio_ready", "queued_transcription", "transcribing", "transcribed"}
 _PENDING_STATUSES = {"pending_download", "downloading"}
 
 _DISCOVERY_STAGES = {"discovering", "discovered"}
@@ -26,7 +24,6 @@ def fold_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
         "pending": 0,
         "downloaded": 0,
         "transcribed": 0,
-        "deposited": 0,
         "failed": 0,
     }
     for row in rows:
@@ -38,10 +35,8 @@ def fold_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
                 counts["pending"] += n
         if status in _DOWNLOADED_STATUSES:
             counts["downloaded"] += n
-        if status in _TRANSCRIBED_STATUSES:
+        if status == "transcribed":
             counts["transcribed"] += n
-        if status == "deposited":
-            counts["deposited"] += n
         if status == "failed":
             counts["failed"] += n
     return counts
@@ -61,7 +56,7 @@ def derive_display_status(stored_status: str, counts: dict[str, int], *, selecte
     if selected_total == 0:
         return "completed"
 
-    finished = counts["deposited"] + counts["failed"]
+    finished = counts["transcribed"] + counts["failed"]
     if finished >= selected_total:
         return "partially_failed" if counts["failed"] > 0 else "completed"
     return "acquiring"

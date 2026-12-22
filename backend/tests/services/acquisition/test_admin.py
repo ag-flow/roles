@@ -9,7 +9,6 @@ import asyncpg
 import pytest
 
 from role_builder.db_helpers import acquisition_requests as ar
-from role_builder.db_helpers import deposit_queue
 from role_builder.db_helpers import scraping_jobs as scraping_jobs_helper
 from role_builder.db_helpers import source_items as source_items_helper
 from role_builder.services.acquisition.admin import cancel_request, retry_failed
@@ -61,7 +60,7 @@ async def test_cancel_request_cancels_pending_jobs(pool: asyncpg.Pool) -> None:
 
     # 1 discover job (créé par submit_acquisition) + 2 download jobs (select_items).
     assert result["cancelled_jobs"] == 3
-    assert result["deposited_kept"] == 0
+    assert result["transcribed_kept"] == 0
 
     updated = await ar.get_by_key(request_key, pool=pool)
     assert updated["status"] == "cancelled"
@@ -70,21 +69,19 @@ async def test_cancel_request_cancels_pending_jobs(pool: asyncpg.Pool) -> None:
     assert [j for j in remaining_pending if j["source_id"] == source_id] == []
 
 
-async def test_cancel_request_preserves_deposited_items(pool: asyncpg.Pool) -> None:
-    """Les items déjà déposés restent inchangés par cancel (§2.5)."""
+async def test_cancel_request_preserves_transcribed_items(pool: asyncpg.Pool) -> None:
+    """Les items déjà transcrits restent inchangés par cancel (§2.5)."""
     request_key, source_id = await _submit_discover_and_select(pool, item_count=2)
     rows = await source_items_helper.list_items_by_source(source_id, limit=10, offset=0, pool=pool)
-    # Simule un item déjà déposé avant l'annulation (le pipeline de dépôt est hors lot,
-    # mais cancel_request doit rester correct une fois le lot 4 branché).
     await source_items_helper.update_source_item_status(
-        source_id, rows[0]["platform_item_id"], "deposited", pool=pool
+        source_id, rows[0]["platform_item_id"], "transcribed", pool=pool
     )
 
     result = await cancel_request(request_key, note=None, pool=pool)
 
-    assert result["deposited_kept"] == 1
-    deposited_status = await source_items_helper.get_by_id(rows[0]["id"], pool=pool)
-    assert deposited_status["status"] == "deposited"
+    assert result["transcribed_kept"] == 1
+    kept_item = await source_items_helper.get_by_id(rows[0]["id"], pool=pool)
+    assert kept_item["status"] == "transcribed"
 
 
 async def test_cancel_request_raises_already_cancelled(pool: asyncpg.Pool) -> None:
@@ -138,41 +135,6 @@ async def test_retry_failed_with_explicit_item_ids_subset(pool: asyncpg.Pool) ->
     assert result["retried_count"] == 1
     other_item = await source_items_helper.get_by_id(rows[1]["id"], pool=pool)
     assert other_item["status"] == "failed"  # non demandé, pas retenté
-
-
-async def test_retry_failed_deposit_failure_returns_to_transcribed(pool: asyncpg.Pool) -> None:
-    """Critère §6 ligne 7 : un item échoué au dépôt docflow (transcript conservé
-    dans MinIO) repart en 'transcribed' — pas de re-download, pas de nouveau
-    scraping job — pour que le worker de dépôt le reprenne."""
-    request_key, source_id = await _submit_discover_and_select(pool, item_count=1)
-    rows = await source_items_helper.list_items_by_source(source_id, limit=10, offset=0, pool=pool)
-    item = rows[0]
-
-    # Simule le pipeline réel : download done, transcript produit, dépôt échoué.
-    jobs = await scraping_jobs_helper.list_jobs(status="pending", pool=pool)
-    for job in jobs:
-        if job["source_item_id"] == item["id"]:
-            await scraping_jobs_helper.mark_job_done(job["id"], pool=pool)
-    await source_items_helper.update_source_item_status(
-        source_id,
-        item["platform_item_id"],
-        "transcribed",
-        transcript_s3_key="t/vid-0.json",
-        pool=pool,
-    )
-    claimed = await deposit_queue.claim_next_for_deposit(pool=pool)
-    await deposit_queue.mark_deposit_failed(claimed["id"], message="gateway down", pool=pool)
-
-    result = await retry_failed(request_key, item_ids=None, pool=pool)
-
-    assert result["retried_count"] == 1
-    reset_item = await source_items_helper.get_by_id(item["id"], pool=pool)
-    assert reset_item["status"] == "transcribed"
-    assert reset_item["error"] is None
-    assert reset_item["transcript_s3_key"] == "t/vid-0.json"
-
-    jobs = await scraping_jobs_helper.list_jobs(status="pending", pool=pool)
-    assert not [j for j in jobs if j["source_item_id"] == item["id"]]  # pas de re-download
 
 
 async def test_retry_failed_raises_unknown_request(pool: asyncpg.Pool) -> None:

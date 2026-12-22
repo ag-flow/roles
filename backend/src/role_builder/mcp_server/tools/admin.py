@@ -12,7 +12,7 @@ from role_builder.services.acquisition.errors import AcquisitionError
 
 
 async def cancel_request(request_key: str, note: str | None = None) -> dict[str, Any]:
-    """Annule les jobs pending/claimed ; les items déjà déposés restent dans docflow."""
+    """Annule les jobs pending/claimed ; les transcripts déjà produits restent lisibles."""
     try:
         return await _cancel_request(request_key, note, pool=db_pool.pool)
     except AcquisitionError as exc:

@@ -1,10 +1,7 @@
 """Construit le serveur MCP `roles` et enregistre les tools `roles__*`.
 
 Un seul processus : le serveur MCP est monté comme sous-application ASGI
-dans l'app FastAPI (cf. main.py), pas de process séparé. Double posture
-MCP (backend + client docflow, cf. fondations §3) — ce module ne couvre
-que la posture backend (les tools exposés), la posture client (dépôt
-docflow) arrive au lot suivant.
+dans l'app FastAPI (cf. main.py), pas de process séparé.
 
 Tools enregistrés sous leur nom `roles__*` littéral (§2) plutôt que de
 compter sur un préfixage côté passerelle — la façade reste correcte quelle
@@ -16,7 +13,7 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
-from role_builder.mcp_server.tools import admin, corpus, discovery, result, status, submission
+from role_builder.mcp_server.tools import admin, discovery, result, status, submission
 
 # streamable_http_path="/" : monté sur /mcp (main.py), l'endpoint réel est
 # alors /mcp — sans ça FastMCP ajoute son propre /mcp et le tout serait servi
@@ -59,14 +56,6 @@ mcp.add_tool(
     description="Reprise conversationnelle et vue multi-acteurs des requêtes.",
 )
 mcp.add_tool(
-    corpus.get_corpus,
-    name="roles__get_corpus",
-    description=(
-        "Références docflow des transcripts déjà déposés (jamais de contenu) ; "
-        "only_new avec curseur par appelant."
-    ),
-)
-mcp.add_tool(
     result.get_result,
     name="roles__get_result",
     description="État d'une vidéo et son transcript complet, lisible jusqu'à expiration.",
@@ -74,7 +63,7 @@ mcp.add_tool(
 mcp.add_tool(
     admin.cancel_request,
     name="roles__cancel_request",
-    description="Annule les jobs pending/claimed ; les items déposés restent dans docflow.",
+    description="Annule les jobs pending/claimed ; les transcripts déjà produits restent lisibles.",
 )
 mcp.add_tool(
     admin.retry_failed,

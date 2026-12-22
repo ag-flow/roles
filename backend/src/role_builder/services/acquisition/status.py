@@ -2,11 +2,10 @@
 
 `completed`/`partially_failed` sont toujours **calculés** à la lecture
 (cf. status_shape.derive_display_status), jamais stockés : leur détection
-dépend de l'état courant des items (dépôt docflow inclus), qui évolue en
-dehors de cette façade. Limite assumée pour ce lot : le filtre `status` de
-`list_requests` ne porte que sur les stades stockés (discovering/
-discovered/acquiring/cancelled) — filtrer par "completed" nécessitera le
-dépôt docflow (lot suivant).
+dépend de l'état courant des items, qui évolue en dehors de cette façade.
+Limite assumée : le filtre `status` de `list_requests` ne porte que sur les
+stades stockés (discovering/discovered/acquiring/cancelled), pas sur les
+statuts calculés.
 """
 
 from __future__ import annotations

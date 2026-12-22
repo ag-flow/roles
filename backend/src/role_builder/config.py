@@ -95,17 +95,6 @@ class Settings(BaseSettings):
     ghcr_owner: str = ""
     disable_worker_manager: bool = False
 
-    # V2 lot 4 — Dépôt docflow (transcribed → depositing → deposited).
-    # deposit_backend=stub (défaut) : fichiers JSON locaux + refs factices,
-    # tant que la convention docflow_target et l'identité machine ne sont
-    # pas tranchées (cf. services/deposit/gateway.py).
-    deposit_backend: str = "stub"
-    stub_deposit_dir: str = "./stub-deposits"
-    deposit_max_attempts: int = 3
-    deposit_backoff_base_s: float = 1.0
-    deposit_poll_interval_s: float = 2.0
-    disable_deposit_worker: bool = False
-
     # CORS — origines autorisées (liste séparée par des virgules). Défaut « * »
     # pour le dev ; à restreindre en prod. `allow_credentials` reste désactivé
     # (auth Bearer, pas de cookie) — wildcard + credentials est interdit par la

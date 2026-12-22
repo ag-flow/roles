@@ -85,12 +85,11 @@ async def test_submit_acquisition_forwards_optional_params(
         platform="youtube",
         mode="auto",
         filters={"max_items": 5},
-        docflow_target={"workspace": "roles"},
         note="corpus UX",
     )
 
     assert captured["platform"] == "youtube"
     assert captured["mode"] == "auto"
     assert captured["filters"] == {"max_items": 5}
-    assert captured["docflow_target"] == {"workspace": "roles"}
+    assert "docflow_target" not in captured
     assert captured["note"] == "corpus UX"

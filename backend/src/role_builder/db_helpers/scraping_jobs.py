@@ -155,7 +155,7 @@ async def requeue_stale_jobs(*, pool: asyncpg.Pool) -> int:
     """Remet les jobs `claimed`/`processing` orphelins en `pending` (reprise crash).
 
     À appeler au démarrage de la boucle d'orchestration uniquement : suppose un
-    seul orchestrator par déploiement (même hypothèse que le DepositWorker).
+    seul orchestrator par déploiement.
     Sans ça, un job claimé au moment d'un crash/redéploiement reste bloqué à
     jamais (claim_next_pending_job ne prend que `pending`), et l'item associé
     n'est plus retraitable via select_items (job « en vol »).

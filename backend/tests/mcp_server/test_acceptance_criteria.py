@@ -1,13 +1,10 @@
-"""Critères d'acceptation §6 de la spec (lignes 1, 2, 6, 8), adaptés au lot
-scrape (sans dépôt docflow — lot 4, ni upload — lot 5) : exercés à travers
+"""Critères d'acceptation §6 de la spec v2 (lignes 1, 2, 6, 8) : exercés à travers
 la façade MCP réelle (mcp_server.tools.*), pas les services internes
 directement (déjà couverts par tests/services/acquisition/).
 
-Adaptations assumées pour ce lot :
-- Critère 2 : s'arrête à `request_status`/comptages une fois la sélection
-  auto appliquée — `get_corpus` (dépôt docflow) est hors périmètre.
-- Critère 8 : "items déposés" devient "items déjà avancés dans le
-  pipeline" (transcribed) — le dépôt n'existe pas encore.
+Critère 8 : les "items déposés" de la spec v2 sont ici les items `transcribed`,
+état terminal depuis la V3. La lecture du transcript est couverte par
+test_acceptance_result.py.
 """
 
 from __future__ import annotations

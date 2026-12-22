@@ -16,8 +16,8 @@ import asyncpg
 _INSERT_SQL = """
     INSERT INTO acquisition_requests
         (request_key, tenant_id, submitted_by, kind, source_id, mode,
-         filters, docflow_target, note, status)
-    VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10)
+         filters, note, status)
+    VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
     RETURNING id
 """
 
@@ -31,7 +31,6 @@ async def insert_request(
     source_id: UUID | None,
     mode: str | None,
     filters: dict[str, Any] | None,
-    docflow_target: dict[str, Any] | None,
     note: str | None,
     status: str,
     pool: asyncpg.Pool,
@@ -47,7 +46,6 @@ async def insert_request(
             source_id,
             mode,
             json.dumps(filters) if filters is not None else None,
-            json.dumps(docflow_target) if docflow_target is not None else None,
             note,
             status,
         )

@@ -81,7 +81,6 @@ async def test_insert_request_returns_new_id(stub_conn: _StubConn, stub_pool: An
         source_id=source_id,
         mode="discover_only",
         filters=None,
-        docflow_target=None,
         note="corpus UX",
         status="discovering",
         pool=stub_pool,
@@ -98,7 +97,7 @@ async def test_insert_request_returns_new_id(stub_conn: _StubConn, stub_pool: An
 async def test_insert_request_serializes_filters_to_json(
     stub_conn: _StubConn, stub_pool: Any
 ) -> None:
-    """filters/docflow_target sont sérialisés en JSON avant insertion (jsonb via cast SQL)."""
+    """filters est sérialisé en JSON avant insertion (jsonb via cast SQL)."""
     from role_builder.db_helpers import acquisition_requests as ar
 
     stub_conn.fetchval_return = uuid4()
@@ -111,7 +110,6 @@ async def test_insert_request_serializes_filters_to_json(
         source_id=uuid4(),
         mode="auto",
         filters={"max_items": 10},
-        docflow_target={"workspace": "roles"},
         note=None,
         status="discovering",
         pool=stub_pool,
@@ -119,7 +117,6 @@ async def test_insert_request_serializes_filters_to_json(
 
     _, _, args = stub_conn.calls[0]
     assert '{"max_items": 10}' in args
-    assert '{"workspace": "roles"}' in args
 
 
 async def test_insert_request_propagates_unique_violation(
@@ -139,7 +136,6 @@ async def test_insert_request_propagates_unique_violation(
             source_id=uuid4(),
             mode="discover_only",
             filters=None,
-            docflow_target=None,
             note=None,
             status="discovering",
             pool=stub_pool,

@@ -7,7 +7,6 @@ from uuid import UUID
 import asyncpg
 
 from role_builder.db_helpers import acquisition_requests as ar
-from role_builder.db_helpers import deposit_queue
 from role_builder.db_helpers import scraping_jobs as scraping_jobs_helper
 from role_builder.db_helpers import source_items as source_items_helper
 from role_builder.db_helpers import sources as sources_helper
@@ -18,7 +17,7 @@ from role_builder.services.acquisition.errors import AcquisitionError
 async def cancel_request(
     request_key: str, note: str | None, *, pool: asyncpg.Pool
 ) -> dict[str, int]:
-    """Annule les jobs pending/claimed ; les items déjà déposés restent intacts."""
+    """Annule les jobs pending/claimed ; les items déjà transcrits restent intacts."""
     request = await ar.get_by_key(request_key, pool=pool)
     if request is None:
         raise AcquisitionError("UNKNOWN_REQUEST", f"no acquisition request {request_key!r}")
@@ -36,13 +35,13 @@ async def cancel_request(
         if source_id
         else 0
     )
-    deposited_kept = await _count_deposited(source_id, pool=pool) if source_id else 0
+    transcribed_kept = await _count_transcribed(source_id, pool=pool) if source_id else 0
 
     await ar.update_status(request_key, "cancelled", pool=pool)
 
     return {
         "cancelled_jobs": cancelled_scraping + cancelled_transcription,
-        "deposited_kept": deposited_kept,
+        "transcribed_kept": transcribed_kept,
     }
 
 
@@ -73,12 +72,6 @@ async def retry_failed(
 
     retried = 0
     for row in failed_rows:
-        # Échec au dépôt docflow (transcript déjà dans MinIO) : l'item repart
-        # en 'transcribed' pour le worker de dépôt — pas de re-download (§6 l.7).
-        if row.get("transcript_s3_key"):
-            await deposit_queue.reset_failed_deposit(row["id"], pool=pool)
-            retried += 1
-            continue
         # Teste le job actif AVANT le reset : sinon un item déjà couvert par un
         # download en vol serait remis `pending_download` sans nouveau job, ni
         # `failed` ni réellement en vol (BUG-26).
@@ -99,6 +92,6 @@ async def retry_failed(
     return {"retried_count": retried}
 
 
-async def _count_deposited(source_id: UUID, *, pool: asyncpg.Pool) -> int:
+async def _count_transcribed(source_id: UUID, *, pool: asyncpg.Pool) -> int:
     rows = await source_items_helper.count_by_status(source_id, pool=pool)
-    return sum(row["n"] for row in rows if row["status"] == "deposited")
+    return sum(row["n"] for row in rows if row["status"] == "transcribed")

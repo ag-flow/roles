@@ -24,7 +24,6 @@ async def submit_acquisition(
     platform: Literal["youtube", "instagram", "tiktok"] | None = None,
     mode: Literal["discover_only", "auto"] = "discover_only",
     filters: dict[str, Any] | None = None,
-    docflow_target: dict[str, Any] | None = None,
     note: str | None = None,
 ) -> dict[str, Any]:
     """Soumet une acquisition (chaîne, playlist, compte ou vidéo unique).
@@ -42,7 +41,6 @@ async def submit_acquisition(
             platform=platform,
             mode=mode,
             filters=filters,
-            docflow_target=docflow_target,
             note=note,
             today=datetime.now(UTC).date(),
             pool=db_pool.pool,

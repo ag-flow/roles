@@ -238,7 +238,7 @@ async def test_count_by_status_groups_status_and_selected(
     source_id = uuid4()
     stub_conn.fetch_return = [
         {"status": "pending_download", "selected": True, "n": 3},
-        {"status": "deposited", "selected": True, "n": 2},
+        {"status": "transcribed", "selected": True, "n": 2},
     ]
 
     rows = await source_items.count_by_status(source_id, pool=stub_pool)

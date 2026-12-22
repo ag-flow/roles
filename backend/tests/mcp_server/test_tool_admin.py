@@ -22,13 +22,13 @@ async def test_cancel_request_forwards_note(monkeypatch: pytest.MonkeyPatch) -> 
     async def fake_cancel(request_key: str, note: str | None, *, pool: Any) -> dict[str, int]:
         captured["request_key"] = request_key
         captured["note"] = note
-        return {"cancelled_jobs": 2, "deposited_kept": 1}
+        return {"cancelled_jobs": 2, "transcribed_kept": 1}
 
     monkeypatch.setattr(tool, "_cancel_request", fake_cancel)
 
     result = await tool.cancel_request("yt-x-2026-07-05", note="plus besoin")
 
-    assert result == {"cancelled_jobs": 2, "deposited_kept": 1}
+    assert result == {"cancelled_jobs": 2, "transcribed_kept": 1}
     assert captured["note"] == "plus besoin"
 
 

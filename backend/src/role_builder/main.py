@@ -34,8 +34,6 @@ from role_builder.routes import (
 from role_builder.routes import (
     version as version_route,
 )
-from role_builder.services.deposit.factory import build_depositor
-from role_builder.services.deposit.worker import DepositWorker
 from role_builder.services.result_retention import ensure_partitions
 from role_builder.services.scheduler import RoleBuilderScheduler
 from role_builder.services.scraper_orchestrator import ScraperOrchestrator
@@ -139,20 +137,6 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
         )
         log.info("worker_manager.started")
 
-    deposit_worker_task: asyncio.Task[None] | None = None
-    if not settings.disable_deposit_worker:
-        deposit_worker = DepositWorker(
-            pool=db_pool.pool,
-            depositor=build_depositor(settings),
-            max_attempts=settings.deposit_max_attempts,
-            backoff_base_s=settings.deposit_backoff_base_s,
-            poll_interval_s=settings.deposit_poll_interval_s,
-        )
-        deposit_worker_task = asyncio.create_task(
-            deposit_worker.run_loop(stop), name="deposit-worker"
-        )
-        log.info("deposit_worker.started", backend=settings.deposit_backend)
-
     scheduler: RoleBuilderScheduler | None = None
     if not settings.disable_scheduler:
         scheduler = RoleBuilderScheduler(pool=db_pool.pool)
@@ -177,11 +161,6 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
                 await worker_manager_task
             except Exception:  # noqa: BLE001 — shutdown best-effort
                 log.exception("worker_manager.shutdown_error")
-        if deposit_worker_task is not None:
-            try:
-                await deposit_worker_task
-            except Exception:  # noqa: BLE001 — shutdown best-effort
-                log.exception("deposit_worker.shutdown_error")
         if not settings.disable_ws_relay:
             try:
                 await ws_relay.stop()

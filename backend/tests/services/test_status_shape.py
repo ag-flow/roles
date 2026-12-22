@@ -11,18 +11,16 @@ def test_fold_counts_aggregates_pipeline_stages() -> None:
         {"status": "pending_download", "selected": False, "n": 5},
         {"status": "audio_ready", "selected": True, "n": 2},
         {"status": "transcribed", "selected": True, "n": 4},
-        {"status": "deposited", "selected": True, "n": 1},
         {"status": "failed", "selected": True, "n": 2},
     ]
 
     counts = fold_counts(rows)
 
-    assert counts["discovered"] == 17
-    assert counts["selected"] == 12  # 3+2+4+1+2
+    assert counts["discovered"] == 16
+    assert counts["selected"] == 11  # 3+2+4+2
     assert counts["pending"] == 3  # pending_download AND selected
-    assert counts["downloaded"] == 7  # audio_ready + transcribed + deposited
-    assert counts["transcribed"] == 5  # transcribed + deposited
-    assert counts["deposited"] == 1
+    assert counts["downloaded"] == 6  # audio_ready + transcribed
+    assert counts["transcribed"] == 4
     assert counts["failed"] == 2
 
 
@@ -34,7 +32,6 @@ def test_fold_counts_empty_rows() -> None:
         "pending": 0,
         "downloaded": 0,
         "transcribed": 0,
-        "deposited": 0,
         "failed": 0,
     }
 
@@ -54,21 +51,21 @@ def test_derive_display_status_acquiring_while_items_in_flight() -> None:
     counts = fold_counts(
         [
             {"status": "pending_download", "selected": True, "n": 2},
-            {"status": "deposited", "selected": True, "n": 1},
+            {"status": "transcribed", "selected": True, "n": 1},
         ]
     )
     assert derive_display_status("acquiring", counts, selected_total=3) == "acquiring"
 
 
-def test_derive_display_status_completed_when_all_deposited() -> None:
-    counts = fold_counts([{"status": "deposited", "selected": True, "n": 3}])
+def test_derive_display_status_completed_when_all_transcribed() -> None:
+    counts = fold_counts([{"status": "transcribed", "selected": True, "n": 3}])
     assert derive_display_status("acquiring", counts, selected_total=3) == "completed"
 
 
 def test_derive_display_status_partially_failed_when_some_failed() -> None:
     counts = fold_counts(
         [
-            {"status": "deposited", "selected": True, "n": 2},
+            {"status": "transcribed", "selected": True, "n": 2},
             {"status": "failed", "selected": True, "n": 1},
         ]
     )

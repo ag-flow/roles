@@ -12,7 +12,6 @@ EXPECTED_TOOL_NAMES = {
     "roles__select_items",
     "roles__request_status",
     "roles__list_requests",
-    "roles__get_corpus",
     "roles__get_result",
     "roles__cancel_request",
     "roles__retry_failed",
