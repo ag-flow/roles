@@ -19,6 +19,10 @@ pytestmark = pytest.mark.asyncio
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
 
+# ON DELETE RESTRICT : PostgreSQL 18 rend 23001 (restrict_violation), les versions
+# antérieures — dont la 16 de production et de CI — 23503 (foreign_key_violation).
+FK_RESTRICT_ERRORS = (asyncpg.RestrictViolationError, asyncpg.ForeignKeyViolationError)
+
 ADMIN_DSN = os.environ.get(
     "TEST_DATABASE_ADMIN_URL",
     "postgresql://rb:changeme_in_real_env@localhost:5432/postgres",
@@ -208,7 +212,7 @@ async def test_0009_wallet_delete_restricted_by_secrets(db: asyncpg.Connection) 
         wallet_id,
     )
 
-    with pytest.raises(asyncpg.RestrictViolationError):
+    with pytest.raises(FK_RESTRICT_ERRORS):
         await db.execute("DELETE FROM user_wallets WHERE id = $1", wallet_id)
 
 
@@ -256,5 +260,5 @@ async def test_0009_service_tables_gain_secret_id(db: asyncpg.Connection) -> Non
     assert cred_id is not None
 
     # Le secret référencé ne peut pas être supprimé tant que le service existe
-    with pytest.raises(asyncpg.RestrictViolationError):
+    with pytest.raises(FK_RESTRICT_ERRORS):
         await db.execute("DELETE FROM user_secrets WHERE id = $1", secret_id)
