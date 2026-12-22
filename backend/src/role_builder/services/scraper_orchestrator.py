@@ -98,9 +98,8 @@ class ScraperOrchestrator:
         image = f"agflow-scraper-{platform}:{settings.scraper_image_tag}"
         # -v doit précéder l'image dans la commande docker (cf. docker_runner.
         # run_container, paramètre docker_args) : --network n'est PAS ajouté
-        # ici — le scraper n'appelle plus aucun service interne (ni MinIO ni
-        # autre) depuis le retrait des credentials MinIO de _build_env, le
-        # bridge par défaut lui suffit pour Internet.
+        # ici — le scraper n'appelle plus aucun service interne, le bridge
+        # par défaut lui suffit pour Internet.
         docker_args = ["-v", f"{settings.audio_volume_host_dir}:{settings.audio_volume_dir}"]
 
         log.info(
@@ -242,10 +241,9 @@ class ScraperOrchestrator:
             log.exception("orchestrator.propagate_failure_error", source_id=str(source_id))
 
     async def _build_env(self, platform: str, source: dict[str, Any]) -> dict[str, str]:
-        # Plus de credentials MinIO ici : le scraper écrit l'audio sur le
-        # volume monté (output.dir), il n'uploade plus rien (tâche 1 a retiré
-        # minio_uploader). Les envoyer encore exposerait des secrets sans
-        # usage côté conteneur.
+        # Aucun secret d'infrastructure ici : le scraper écrit l'audio sur le
+        # volume monté (output.dir) et n'appelle aucun service interne. En
+        # envoyer un l'exposerait dans un conteneur qui n'en a pas l'usage.
         env: dict[str, str] = {
             "LOG_LEVEL": settings.log_level,
         }
@@ -276,8 +274,8 @@ class ScraperOrchestrator:
 
     def _build_payload(self, job: dict[str, Any], source: dict[str, Any]) -> dict[str, Any]:
         # Préfixe scopé au tenant/source (le concept role_project est retiré,
-        # migration 0011) ; "v2" garde la structure de chemin stable. Ce n'est
-        # plus un préfixe de clé S3 : c'est un sous-répertoire du volume local.
+        # migration 0011) ; "v2" garde la structure de chemin stable : c'est un
+        # sous-répertoire du volume local.
         prefix = f"{job['tenant_id']}/v2/{source['id']}/"
         return {
             "task_id": str(job["id"]),
@@ -286,9 +284,7 @@ class ScraperOrchestrator:
             "options": dict(_DEFAULT_OPTIONS),
             # output = {dir, prefix} seulement : plus de "type" (discriminant à
             # valeur unique), plus de "format" (dérivé de options.audio_format,
-            # seule source de vérité), plus d'identifiants MinIO (l'audio
-            # n'est plus uploadé — il est écrit directement sur le volume
-            # monté). Cf. docs/specs/03-scrapers.md.
+            # seule source de vérité). Cf. docs/specs/03-scrapers.md.
             "output": {
                 "dir": settings.audio_volume_dir,
                 "prefix": prefix,

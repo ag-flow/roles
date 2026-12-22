@@ -129,7 +129,7 @@ async def test_run_container_passes_env_args_to_docker_run(
         ev
         async for ev in docker_runner.run_container(
             "agflow-scraper-youtube:latest",
-            env={"FOO": "bar", "MINIO_ENDPOINT": "http://x"},
+            env={"FOO": "bar", "DATABASE_URL": "http://x"},
             stdin_payload={"a": 1},
         )
     ]
@@ -144,11 +144,11 @@ async def test_run_container_passes_env_args_to_docker_run(
     # Les valeurs d'env ne fuitent PAS dans l'argv (BUG-48).
     args_str = " ".join(str(a) for a in args)
     assert "FOO=bar" not in args_str
-    assert "MINIO_ENDPOINT=http://x" not in args_str
+    assert "DATABASE_URL=http://x" not in args_str
     # Elles sont dans l'env-file (lu par docker au démarrage).
     env_file_content = patch_subprocess["env_file"]
     assert "FOO=bar" in env_file_content
-    assert "MINIO_ENDPOINT=http://x" in env_file_content
+    assert "DATABASE_URL=http://x" in env_file_content
     # stdin payload was JSON-encoded and written
     proc = patch_subprocess["proc"]
     assert proc.stdin.closed is True

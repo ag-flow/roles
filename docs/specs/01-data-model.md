@@ -84,6 +84,10 @@ CREATE INDEX sources_role_project_idx ON sources (role_project_id);
 > fichier**, pas une clef S3. Voir
 > `docs/specs/v3/00-cadrage-service-de-transcription.md`.
 
+> ⚠️ **Révisé le 2026-12-22 (migrations `0014` à `0016`).** Le transcript ne va plus dans MinIO ni
+> dans docflow : le worker l'écrit en base, dans `transcription_results`. `transcribed` est l'état
+> terminal de succès. Voir `docs/specs/v3/00-cadrage-service-de-transcription.md`, décision 16.
+
 Un item = une vidéo découverte ou ingérée d'une source.
 
 ```sql
@@ -98,7 +102,6 @@ CREATE TABLE source_items (
     thumbnail_url text,
     status text NOT NULL,           -- voir § États ci-dessous
     audio_path text,                -- chemin sur le volume audio monté (ex-audio_s3_key)
-    transcript_s3_key text,
     selected boolean DEFAULT false, -- l'user a sélectionné cet item pour ingestion
     error text,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -117,17 +120,13 @@ pending_download
     ↓
 downloading
     ↓
-audio_ready          ← audio dans MinIO
+audio_ready          ← audio sur le volume local
     ↓
 queued_transcription
     ↓
 transcribing
     ↓
-transcribed          ← transcript dans MinIO
-    ↓
-chunking
-    ↓
-indexed              ← chunks dans pgvector, prêt pour analyses
+transcribed          ← transcript dans transcription_results (état terminal)
 
 (à toute étape) → failed (avec error rempli)
 ```
@@ -215,7 +214,6 @@ CREATE TABLE transcription_jobs (
     cost_actual_usd real,
     error text,
     error_history jsonb DEFAULT '[]'::jsonb,  -- liste des erreurs précédentes
-    result_s3_key text,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -223,6 +221,11 @@ CREATE TABLE transcription_jobs (
 CREATE INDEX transcription_jobs_pool_status_idx
     ON transcription_jobs (worker_pool_id, status, created_at);
 ```
+
+### `transcription_results`
+
+Le transcript complet, au format pivot. Partitionnée **à la journée** sur `created_at`, purgée par
+partition entière au-delà de `RESULT_RETENTION_DAYS`. Définition : `migrations/0014_transcription_results.sql`.
 
 ### `chunking_jobs`
 
@@ -622,7 +625,6 @@ GROUP BY rp.id;
 | `_at` | Timestamp | `created_at`, `claimed_at` |
 | `_s` | Durée en secondes (real) | `duration_s`, `start_s` |
 | `_usd` | Montant en USD | `cost_usd`, `monthly_cap_usd` |
-| `_s3_key` | Clé d'objet MinIO/S3 | `transcript_s3_key`, `result_s3_key` |
 | `_path` | Chemin — système de fichiers **ou** coffre | `audio_path`, `openbao_path` |
 | `_count` | Compteur entier | `attempts`, `workers_count` |
 

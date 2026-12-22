@@ -113,6 +113,10 @@ Plus de `corpus-audio`, plus de `corpus-transcripts`, plus de slots présignés.
 d'upload (`create_upload_request`, `request_upload_slot`, `finalize_upload`,
 `close_upload_request`) disparaissent.
 
+**Livré le 2026-12-22** : plus aucun stockage objet dans le code, les migrations ni le
+déploiement. Les transcripts antérieurs ne sont pas repris ; le volume MinIO d'une cible existante
+est signalé par `dev-deploy.sh`, jamais supprimé.
+
 ### 11. Hébergement : VM dédiée, Docker du host en SSH
 
 Le service tourne sur une **VM dédiée** du projet devpod et lance les conteneurs sur le **Docker
@@ -186,6 +190,20 @@ existant cesse d'être accessoire et devient central.
 
 Ordre de grandeur, pour mémoire : une chaîne de trois cents vidéos d'une heure coûte **~108 $**
 chez OpenAI Whisper, **~78 $** chez Deepgram.
+
+---
+
+### 16. Le résultat est le pivot complet, conservé 30 jours par défaut
+
+Tranché par l'architecte le **2026-12-22**.
+
+- **Contenu** : le JSON pivot entier (segments horodatés, mots, langue, moteur), en `jsonb`, dans
+  `transcription_results`. Pas de texte brut en plus : il se déduit des segments.
+- **Rétention** : **30 jours par défaut**, paramétrable par instance (`RESULT_RETENTION_DAYS`,
+  minimum 1). La purge supprime des partitions entières. La borne exposée (`expires_at`) est
+  respectée à la lecture, même si la purge n'est pas encore passée.
+- **Conséquence** : un résultat expiré est perdu. L'appelant qui le veut durablement en garde une
+  copie. Allonger la durée ne fait pas revenir ce qui est déjà purgé.
 
 ---
 
@@ -274,13 +292,11 @@ La réponse change tout ce qui vient ensuite, y compris le sort des trois epics 
 | Sujet | Pourquoi ça compte |
 |---|---|
 | **L'ordre d'arrivée face à une chaîne de 300 vidéos** | posé deux fois, non tranché. Si les 300 entrent dans la file à l'arrivée, une vidéo soumise une minute après attend des heures. Décide aussi de la forme de la table de travail : 300 lignes d'un coup, ou un maître qui engendre au fil de l'eau |
-| **Durée de rétention** | elle doit couvrir l'horizon de rappel (8 h 31) : un appelant indisponible une journée perdrait **définitivement** un résultat jamais déposé ailleurs |
 | **Le palier de 256 min** | on s'arrête après, ou on y reste indéfiniment ? Décide si un appelant mort fait accumuler du travail à notifier sans fin |
 | **Le veilleur** | après combien de temps un travail pris est-il déclaré mort, et le rejoue-t-on ou l'échoue-t-on ? |
 | **MCP et REST** | le même contrat exposé deux fois, ou deux surfaces distinctes ? Deux contrats à publier, deux modèles d'authentification |
 | **Le pooling polymorphe** | une seule API qui rend deux formes selon la nature de l'id est une source classique de bugs côté client : champ discriminant, ou deux routes ? |
 | **Le repli quand l'utilisateur n'a pas de clé** | toute transcription est payante depuis la décision 14. Le pool `shared_default` existait avec des clés admin — « pas de clés user = pas de coût ». Qui paie désormais : personne (pas de clé = pas de service), ou l'administrateur ? |
-| **Ce que contient le résultat** | texte brut, JSON pivot, segments horodatés ? C'est ce que l'appelant consomme, donc le cœur du contrat |
 
 ## Ce que ce cadrage ne décide pas
 

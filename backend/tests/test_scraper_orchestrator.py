@@ -202,15 +202,13 @@ async def test_process_one_job_includes_cookies_in_env_when_set(
 
     env = runner.last_env  # type: ignore[attr-defined]
     assert env.get("YOUTUBE_COOKIES_B64") == "b64-cookies"
-    # Plus de credentials MinIO envoyés au scraper : il n'uploade plus rien,
-    # l'audio est écrit directement sur le volume monté (output.dir).
-    assert "MINIO_ENDPOINT" not in env
-    assert "MINIO_ACCESS_KEY" not in env
-    assert "MINIO_SECRET_KEY" not in env
+    # Rien d'autre que la journalisation et les cookies : tout secret de plus
+    # serait exposé dans un conteneur qui n'en a pas l'usage.
+    assert set(env) == {"LOG_LEVEL", "YOUTUBE_COOKIES_B64"}
 
 
 def test_build_payload_prefix_is_tenant_scoped() -> None:
-    """Préfixe MinIO scopé tenant/v2/source (role_project retiré, migration 0011)."""
+    """Préfixe scopé tenant/v2/source (role_project retiré, migration 0011)."""
     from role_builder.services.scraper_orchestrator import ScraperOrchestrator
 
     orch = ScraperOrchestrator(pool=object())
@@ -241,7 +239,7 @@ def test_build_payload_output_has_dir_and_no_type() -> None:
 
 
 def test_build_payload_output_carries_no_credentials() -> None:
-    """output ne porte plus d'identifiants MinIO : ils n'ont plus d'objet."""
+    """Le scraper écrit sur un volume monté : aucun identifiant n'a à y figurer."""
     from role_builder.services.scraper_orchestrator import ScraperOrchestrator
 
     orch = ScraperOrchestrator(pool=object())

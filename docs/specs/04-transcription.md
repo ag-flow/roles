@@ -1,11 +1,11 @@
-> ℹ️ **Conservée avec adaptations V2 (2026-07-04).** Conservée ; l'étape post-transcription devient le dépôt docflow (statuts depositing/deposited), plus de chunking.
+> ℹ️ **Conservée avec adaptations V2 (2026-07-04).** Conservée ; `transcribed` est l'état terminal, plus de chunking.
 > Voir `docs/specs/v2/00-fondations-v2.md` et `docs/specs/v2/01-protocole-mcp.md`.
 
 # 04 — Transcription : workers, pools et providers
 
 > Sprint 3 : pipeline de transcription. À l'issue de ce sprint, les audios
-> uploadés sur MinIO sont transcrits par un worker (local ou SaaS) et le
-> résultat est stocké en format pivot dans MinIO.
+> du volume local sont transcrits par un worker (local ou SaaS) et le
+> résultat est stocké en format pivot dans PostgreSQL.
 
 ## Objectif du sprint
 
@@ -33,8 +33,7 @@ Ce que fait le worker :
 - Pour chaque job, instancie le provider configuré
 - Délègue la transcription au provider via une interface unifiée
 - Normalise la sortie au format pivot (cf. § Format pivot)
-- Upload le résultat sur MinIO
-- Met à jour la base de données
+- Écrit le résultat en base et clôt le job et l'item, dans une seule transaction
 
 ### Pool shared vs pools utilisateurs
 
@@ -392,11 +391,9 @@ if __name__ == "__main__":
 > ⚠️ **Réécrit par le lot "relais audio volume local" (2026-10-10).**
 > L'audio ne vient plus de MinIO : le scraper l'écrit dans un volume monté
 > sur le host (`audio_path`, cf. migration `0012`) et le worker le lit
-> directement sur disque, puis le **supprime** après un succès. La clef du
-> transcript n'est plus dérivée de la clef audio : elle vaut
-> `<source_item_id>.json` dans le bucket `corpus-transcripts` (le nom du
-> bucket n'appartient pas à la clef). Seul le pivot JSON de sortie reste
-> dans MinIO. Voir `docs/specs/v3/00-cadrage-service-de-transcription.md`
+> directement sur disque, puis le **supprime** après un succès.
+> **Révisé le 2026-12-22** : le pivot est écrit dans `transcription_results`,
+> plus dans MinIO. Voir `docs/specs/v3/00-cadrage-service-de-transcription.md`
 > et l'implémentation réelle dans `docker/transcription-worker/worker/main.py`.
 
 ```python
@@ -412,27 +409,17 @@ async def process_job(job, provider):
     pivot["metadata"]["transcribed_at"] = datetime.now(timezone.utc).isoformat()
     pivot["metadata"]["cost_estimate_usd"] = provider.estimate_cost(transcript.duration_s)
 
-    # 4. Upload du pivot vers MinIO (seul objet qui y reste)
-    transcript_s3_key = f"{job.source_item_id}.json"
-    await minio.upload_json("corpus-transcripts", transcript_s3_key, pivot)
-
-    # 5. Update DB
-    await db.mark_job_done(
-        job_id=job.id,
+    # 4. Résultat + job + item, dans UNE transaction ; False si le job est annulé
+    stored = await db.store_result(
+        job.id,
+        content=pivot,
         provider_used=provider.name,
         cost_estimate_usd=pivot["metadata"]["cost_estimate_usd"],
-        result_s3_key=transcript_s3_key,
     )
-    await db.update_source_item(
-        source_item_id=job.source_item_id,
-        status="transcribed",
-        transcript_s3_key=transcript_s3_key,
-    )
+    if not stored:
+        return
 
-    # 6. Créer un chunking_job (cf. § 05)
-    await db.insert_chunking_job(...)
-
-    # 7. Cleanup local
+    # 5. Cleanup local
     os.unlink(audio_path)
 ```
 
@@ -538,9 +525,6 @@ async def spawn_worker(user_id: UUID, key: UserTranscriptionKey, instance_index:
         "-e", f"WORKER_ID={container_name}",
         "-e", f"{key.provider.upper().replace('-', '_')}_API_KEY={api_key}",
         "-e", f"DATABASE_URL={settings.database_url}",
-        "-e", f"MINIO_ENDPOINT={settings.minio_endpoint}",
-        "-e", f"MINIO_ACCESS_KEY={settings.minio_access_key}",
-        "-e", f"MINIO_SECRET_KEY={settings.minio_secret_key}",
         "agflow-transcription-worker:stable",
         capture_output=True,
     )

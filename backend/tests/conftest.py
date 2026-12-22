@@ -11,9 +11,8 @@ from fastapi.testclient import TestClient
 # Stub env vars set at import time so that modules instantiating Settings()
 # at module load (e.g. role_builder.config) do not fail during test collection.
 os.environ.setdefault("DATABASE_URL", "postgresql://stub")
-os.environ.setdefault("MINIO_ENDPOINT", "http://stub")
-os.environ.setdefault("MINIO_ACCESS_KEY", "stub")
-os.environ.setdefault("MINIO_SECRET_KEY", "stub")
+
+
 class _StubConn:
     async def fetchval(self, query: str) -> int:
         assert query == "SELECT 1"
@@ -40,9 +39,6 @@ class _StubPool:
 def stubbed_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Set the minimal env vars required by Settings."""
     monkeypatch.setenv("DATABASE_URL", "postgresql://stub")
-    monkeypatch.setenv("MINIO_ENDPOINT", "http://stub")
-    monkeypatch.setenv("MINIO_ACCESS_KEY", "stub")
-    monkeypatch.setenv("MINIO_SECRET_KEY", "stub")
 
 
 @pytest.fixture()

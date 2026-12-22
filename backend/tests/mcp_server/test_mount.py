@@ -16,9 +16,6 @@ def test_app_boots_with_mcp_mount_enabled(monkeypatch: pytest.MonkeyPatch) -> No
     import os
 
     os.environ.setdefault("DATABASE_URL", "postgresql://stub")
-    os.environ.setdefault("MINIO_ENDPOINT", "http://stub")
-    os.environ.setdefault("MINIO_ACCESS_KEY", "stub")
-    os.environ.setdefault("MINIO_SECRET_KEY", "stub")
 
     from role_builder import db as db_module
     from role_builder.config import settings

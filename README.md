@@ -1,15 +1,15 @@
 # roles
 
-**Stack d'acquisition de corpus** de l'écosystème ag.flow V2 : `roles` scrape des sources vidéo
-(YouTube / Instagram / TikTok), transcrit l'audio, et **dépose les transcripts dans docflow** —
-un document par vidéo. C'est tout.
+**Service de transcription** de l'écosystème ag.flow : `roles` scrape des sources vidéo
+(YouTube / Instagram / TikTok), transcrit l'audio, et **conserve les transcripts en base** le temps
+que l'appelant vienne les lire (30 jours par défaut, `RESULT_RETENTION_DAYS`). C'est tout.
 
-La **synthèse** (transformer un corpus en documents de rôle) est le travail du **pilote**
-(Claude web) et se fait hors de cette stack. `roles` ne connaît pas la notion de rôle et ne
-proxifie jamais le contenu des transcripts.
+La **synthèse** est le travail de l'appelant et se fait hors de cette stack : `roles` ne connaît
+pas la notion de rôle.
 
 Consommation via la passerelle MCP, namespace `roles__*`, en **ticket asynchrone** :
-`submit_acquisition` → `select_items` → `request_status` → `get_corpus` (incrémental).
+`submit_acquisition` → `select_items` → `request_status` → `get_result` (par vidéo). Le résultat se
+lit aussi en REST : `GET /api/results/{item_id}`.
 
 > **Refonte V2 (2026-07-04)** — le pipeline de synthèse (5 étages, Mistral), l'export ag.flow,
 > la publication GitHub et le chunking/pgvector sont **abandonnés** : `docs/specs/OBSOLETE.md`.
@@ -35,7 +35,7 @@ table « Quand charger une skill » de `CLAUDE.md`.
 
 ```bash
 cd backend && uv sync --extra dev
-docker compose -f docker-compose-dev.yml up -d        # postgres, minio, backend, frontend
+docker compose -f docker-compose-dev.yml up -d        # postgres, backend, frontend
 cd backend && uv run uvicorn role_builder.main:app --reload   # :8000
 curl http://localhost:8000/health/
 ```

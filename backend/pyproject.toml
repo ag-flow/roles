@@ -10,7 +10,6 @@ dependencies = [
     "pydantic>=2.5",
     "pydantic-settings>=2.1",
     "structlog>=24.1",
-    "minio>=7.2",
     "httpx>=0.26",
     "python-multipart>=0.0.6",
     "pyjwt[crypto]>=2.8",

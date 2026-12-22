@@ -3,8 +3,7 @@
 Le scraper écrit l'audio dans un volume monté sur le host, et le worker de
 transcription le supprime après une transcription réussie (tâche 4). Ce
 qu'il laisse derrière lui : un job abandonné, un worker mort en cours de
-traitement, un item `failed` définitivement. MinIO portait un cycle de vie
-explicite (`keep_audio`) ; un répertoire monté n'en a aucun. Sans ce
+traitement, un item `failed` définitivement. Un répertoire monté n'a aucun cycle de vie propre : sans ce
 balayeur périodique, le disque de la VM dédiée se remplit et arrête tout
 sans prévenir.
 

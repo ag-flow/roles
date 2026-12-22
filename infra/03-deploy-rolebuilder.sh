@@ -10,12 +10,11 @@
 #   2. Login GHCR avec le PAT fourni
 #   3. Cree .env depuis .env.example (genere les passwords aleatoires)
 #   4. docker compose pull (toutes les images depuis GHCR)
-#   5. docker compose up -d (postgres + minio + openbao + backend + frontend)
-#   6. Wait healthy (postgres + minio + openbao)
+#   5. docker compose up -d (postgres + openbao + backend + frontend)
+#   6. Wait healthy (postgres + openbao)
 #   7. Apply migrations SQL via docker compose exec postgres
-#   8. Init MinIO (3 buckets) via docker compose exec minio mc
-#   9. Init OpenBao (KV v2) via docker compose exec openbao bao
-#  10. Healthcheck final : curl /health/
+#   8. Init OpenBao (KV v2) via docker compose exec openbao bao
+#   9. Healthcheck final : curl /health/
 #
 # Variables d'environnement requises :
 #   GHCR_OWNER          - owner GHCR (lowercase), ex: ag-flow
@@ -82,7 +81,7 @@ for tool in git curl; do
 done
 
 # ── 1. Clone ou pull le repo ─────────────────────────────────────────────────
-echo "[1/10] Clone / pull du repo..."
+echo "[1/9] Clone / pull du repo..."
 if [ ! -d "${INSTALL_DIR}" ]; then
     git clone --branch "${REPO_BRANCH}" --depth 1 "${REPO_URL}" "${INSTALL_DIR}"
     echo "  -> Cloné dans ${INSTALL_DIR}"
@@ -95,12 +94,12 @@ fi
 cd "${INSTALL_DIR}"
 
 # ── 2. Login GHCR ────────────────────────────────────────────────────────────
-echo "[2/10] Login GHCR..."
+echo "[2/9] Login GHCR..."
 echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
 echo "  -> Logged in to ghcr.io as ${GHCR_USER}"
 
 # ── 3. Generer .env si absent ────────────────────────────────────────────────
-echo "[3/10] Génération .env..."
+echo "[3/9] Génération .env..."
 if [ -f "${INSTALL_DIR}/.env" ]; then
     echo "  -> .env existe déjà — non écrasé"
 else
@@ -110,11 +109,9 @@ else
     rand() { tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 32; }
 
     POSTGRES_PASS=$(rand)
-    MINIO_PASS=$(rand)
     OPENBAO_TOKEN=$(rand)
 
     sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${POSTGRES_PASS}|" "${INSTALL_DIR}/.env"
-    sed -i "s|^MINIO_ROOT_PASSWORD=.*|MINIO_ROOT_PASSWORD=${MINIO_PASS}|" "${INSTALL_DIR}/.env"
     sed -i "s|^OPENBAO_DEV_TOKEN=.*|OPENBAO_DEV_TOKEN=${OPENBAO_TOKEN}|" "${INSTALL_DIR}/.env"
     sed -i "s|^GHCR_OWNER=.*|GHCR_OWNER=${GHCR_OWNER}|" "${INSTALL_DIR}/.env"
     sed -i "s|^IMAGE_TAG=.*|IMAGE_TAG=${IMAGE_TAG}|" "${INSTALL_DIR}/.env"
@@ -124,25 +121,24 @@ else
 
     echo "  -> .env généré avec passwords aléatoires"
     echo "     POSTGRES_PASSWORD : ${POSTGRES_PASS}"
-    echo "     MINIO_ROOT_PASSWORD : ${MINIO_PASS}"
     echo "     OPENBAO_DEV_TOKEN : ${OPENBAO_TOKEN}"
 fi
 
 # ── 4. Pull images depuis GHCR ───────────────────────────────────────────────
-echo "[4/10] Pull des images depuis GHCR..."
+echo "[4/9] Pull des images depuis GHCR..."
 cd "${INSTALL_DIR}"
 docker compose pull
 echo "  -> Images pull OK"
 
 # ── 5. Up de la stack ────────────────────────────────────────────────────────
-echo "[5/10] Démarrage de la stack..."
+echo "[5/9] Démarrage de la stack..."
 docker compose up -d
 echo "  -> Stack démarrée en background"
 
 # ── 6. Wait healthy ──────────────────────────────────────────────────────────
-echo "[6/10] Attente que les services soient healthy..."
+echo "[6/9] Attente que les services soient healthy..."
 TIMEOUT=120
-for service in postgres minio openbao; do
+for service in postgres openbao; do
     elapsed=0
     while [ ${elapsed} -lt ${TIMEOUT} ]; do
         STATUS=$(docker compose ps --format json "${service}" 2>/dev/null | \
@@ -161,7 +157,7 @@ for service in postgres minio openbao; do
 done
 
 # ── 7. Apply migrations SQL ──────────────────────────────────────────────────
-echo "[7/10] Application des migrations SQL..."
+echo "[7/9] Application des migrations SQL..."
 for migration in "${INSTALL_DIR}"/migrations/*.sql; do
     name=$(basename "${migration}")
     echo "  >> ${name}"
@@ -169,23 +165,9 @@ for migration in "${INSTALL_DIR}"/migrations/*.sql; do
 done
 echo "  -> Toutes les migrations appliquées"
 
-# ── 8. Init MinIO (3 buckets) ────────────────────────────────────────────────
-echo "[8/10] Création des buckets MinIO..."
+# ── 8. Init OpenBao (KV v2) ──────────────────────────────────────────────────
+echo "[8/9] Activation OpenBao KV v2..."
 . "${INSTALL_DIR}/.env"
-docker compose exec -T minio sh -c "
-mc alias set rb-local http://localhost:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD} >/dev/null 2>&1
-for bucket in corpus-audio corpus-transcripts corpus-thumbnails; do
-    if ! mc ls rb-local/\$bucket >/dev/null 2>&1; then
-        mc mb rb-local/\$bucket
-        echo '  -> Created: '\$bucket
-    else
-        echo '  -> Exists: '\$bucket
-    fi
-done
-"
-
-# ── 9. Init OpenBao (KV v2) ──────────────────────────────────────────────────
-echo "[9/10] Activation OpenBao KV v2..."
 docker compose exec -T openbao sh -c "
 export VAULT_ADDR=http://localhost:8200
 export VAULT_TOKEN=${OPENBAO_DEV_TOKEN}
@@ -197,8 +179,8 @@ else
 fi
 "
 
-# ── 10. Healthcheck final ────────────────────────────────────────────────────
-echo "[10/10] Healthcheck backend..."
+# ── 9. Healthcheck final ────────────────────────────────────────────────────
+echo "[9/9] Healthcheck backend..."
 sleep 5
 HEALTH=$(curl -fsS http://localhost:8000/health/ 2>/dev/null || echo "FAILED")
 if echo "${HEALTH}" | grep -q '"status":"ok"'; then
@@ -222,12 +204,10 @@ echo ""
 echo "  URLs :"
 echo "    Backend  : http://${CT_IP}:8000/health/"
 echo "    Frontend : http://${CT_IP}:3000"
-echo "    MinIO console : http://${CT_IP}:9001"
 echo "    OpenBao  : http://${CT_IP}:8200"
 echo ""
 echo "  Secrets (sauvegardés dans ${INSTALL_DIR}/.env) :"
 echo "    POSTGRES_PASSWORD"
-echo "    MINIO_ROOT_PASSWORD"
 echo "    OPENBAO_DEV_TOKEN"
 echo ""
 echo "  Commandes utiles :"

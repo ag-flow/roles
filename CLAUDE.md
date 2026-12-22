@@ -54,7 +54,8 @@ un document docflow par vidéo*.
 - **Trois couches, à ne pas mélanger.** *Réception* : le travail est stocké, rien n'est traité, le
   retour porte un **id de transaction**. *Traitement* : des workers le prennent dans l'ordre
   d'arrivée, **le nombre de workers par source est un paramètre**, le claim est **horodaté**, et le
-  résultat va dans une **table partitionnée à la journée** dont la **rétention est un paramètre**.
+  résultat va dans une **table partitionnée à la journée** dont la **rétention est un paramètre**
+  (`transcription_results`, pivot `jsonb` complet ; `RESULT_RETENTION_DAYS`, 30 jours par défaut).
   *Restitution* : webhook rejoué **jusqu'au HTTP 200** (backoff 1-2-4…256 min).
 - **Un travail, un statut** : `en cours` / `réussi` / `terminé avec des échecs` / `échoué`, même
   sémantique sur tout id. Une chaîne rend un id **maître** qui est un **index** : son pooling rend
@@ -235,8 +236,8 @@ un marqueur **avant** d'exécuter :
 ## Commandes essentielles
 ```bash
 cd backend && uv sync --extra dev                       # deps backend · frontend : npm ci
-docker compose -f docker-compose-dev.yml up -d           # pile locale (pg, minio, back, front)
-./scripts/apply_migrations.sh && ./scripts/init_minio.sh # schéma + buckets
+docker compose -f docker-compose-dev.yml up -d           # pile locale (pg, back, front)
+./scripts/apply_migrations.sh                            # schéma
 cd backend && uv run uvicorn role_builder.main:app --reload   # :8000 — curl :8000/health/
 cd backend && uv run pytest -v && uv run ruff check src/ tests/
 cd frontend && npm test && npm run lint && npm run typecheck
@@ -259,7 +260,7 @@ Types backend : `mypy` est en dépendance dev **sans configuration ni étape CI*
 
 ## Outillage
 - **Doc à jour d'une bibliothèque** → **Context7**, avant d'écrire du code qui l'utilise (FastAPI,
-  Pydantic v2, asyncpg, MinIO, httpx, faster-whisper, yt-dlp).
+  Pydantic v2, asyncpg, httpx, faster-whisper, yt-dlp).
 - **Contrat réel d'une CLI** → `--help` first, avant tout appel : le binaire installé fait foi.
 - **Navigation sémantique** → `Grep` structuré et l'agent `Explore` ; **pas de Serena ici**.
 - **Méthodes de travail** → skills Superpowers (`writing-plans`, `executing-plans`,

@@ -184,14 +184,6 @@ if _env_needs_generation POSTGRES_USER || _env_needs_generation POSTGRES_PASSWOR
     echo "==> POSTGRES_USER/PASSWORD générés (${PG_USER})"
 fi
 
-if _env_needs_generation MINIO_ROOT_USER || _env_needs_generation MINIO_ROOT_PASSWORD; then
-    MINIO_USER="minioadmin_$(openssl rand -hex 4)"
-    MINIO_PASS="$(openssl rand -hex 24)"
-    _env_set MINIO_ROOT_USER     "$MINIO_USER"
-    _env_set MINIO_ROOT_PASSWORD "$MINIO_PASS"
-    echo "==> MINIO_ROOT_USER/PASSWORD générés (${MINIO_USER})"
-fi
-
 if _env_needs_generation LOCAL_ADMIN_SECRET; then
     _env_set LOCAL_ADMIN_SECRET "$(openssl rand -hex 32)"
     echo "==> LOCAL_ADMIN_SECRET généré"
@@ -255,6 +247,31 @@ if [ -n "$AUDIO_HOST_DIR" ]; then
 fi
 
 unset -f _env_needs_generation
+
+# --- 3 bis) Retrait des clefs que l'application ne connaît plus ---
+# Le backend refuse toute clef inconnue du .env (extra="forbid") : un .env d'une
+# version antérieure bloquerait son démarrage hors compose. On journalise les
+# NOMS, jamais les valeurs — certaines sont des secrets.
+_env_drop_obsolete() {
+    local pattern='^(MINIO_[A-Z_]+|DEPOSIT_[A-Z_]+|STUB_DEPOSIT_DIR|DISABLE_DEPOSIT_WORKER)='
+    local names
+    names="$(grep -oE "$pattern" "$ENV_FILE" | tr -d '=' | tr '\n' ' ' || true)"
+    [ -z "$names" ] && return 0
+    sed -i -E "/${pattern}/d" "$ENV_FILE"
+    echo "==> Clefs obsolètes retirées de ${ENV_FILE} : ${names}"
+}
+_env_drop_obsolete
+
+# Le volume de l'ancien MinIO porte des données : le script le signale et ne le
+# supprime JAMAIS. Filtré sur notre projet compose, la machine étant partagée.
+COMPOSE_PROJECT="${COMPOSE_PROJECT_NAME:-$(basename "$(pwd)" | tr '[:upper:]' '[:lower:]')}"
+OLD_MINIO_VOLUME="$(docker volume ls -q \
+    --filter "label=com.docker.compose.project=${COMPOSE_PROJECT}" \
+    --filter "label=com.docker.compose.volume=minio_data" 2>/dev/null || true)"
+if [ -n "$OLD_MINIO_VOLUME" ]; then
+    echo "NOTE : le volume ${OLD_MINIO_VOLUME} (anciens transcripts MinIO) n'est plus utilisé."
+    echo "       Il est conservé. Une fois son contenu vérifié : docker volume rm ${OLD_MINIO_VOLUME}"
+fi
 
 # --- 4) Build images locales ---
 # build.sh ne lit que l'env du shell, pas .env : on lui passe l'IMAGE_TAG de
@@ -371,29 +388,25 @@ _resolve_port() {
 
 echo "Résolution des ports (après arrêt de la stack)..."
 _resolve_port POSTGRES_PORT      5432
-_resolve_port MINIO_API_PORT     9000
-_resolve_port MINIO_CONSOLE_PORT 9001
 _resolve_port BACKEND_PORT       8000
 _resolve_port FRONTEND_PORT      3000
 
 # --- 5 ter) Tirer les images TIERCES, avant le `up --pull never` ---
 # `--pull never` au `up` est volontaire : il garantit qu'on démarre exactement
 # les images que build.sh vient de construire, et jamais une homonyme tirée d'un
-# registre. Mais il bloque du même coup les images tierces — postgres, minio —
-# que personne ne construit ici : le `up` échoue alors sur
-# « No such image: minio/minio:latest ».
+# registre. Mais il bloque du même coup les images tierces — postgres — que
+# personne ne construit ici : le `up` échoue alors sur « No such image ».
 #
 # Découvert au PREMIER déploiement réel (test1, 2026-10-08). Le défaut était
-# invisible jusque-là, et il l'était doublement : sur cet hôte partagé,
-# postgres:16-alpine se trouvait déjà présente — tirée par une autre stack — si
-# bien que seule minio manquait. Sur une machine vierge, les deux manqueraient.
+# invisible jusque-là : sur un hôte partagé, l'image de postgres peut se trouver
+# déjà présente, tirée par une autre stack. Sur une machine vierge, elle manque.
 #
 # On tire donc explicitement, par NOM DE SERVICE compose et non par nom d'image,
 # pour que la version reste déclarée au seul endroit qui fait foi : le compose.
 # TOUTE nouvelle dépendance tierce doit être ajoutée à cette liste, sinon elle
 # reproduira exactement cette panne.
-echo "Tirage des images tierces (postgres, minio)..."
-docker compose -f docker-compose-dev.yml pull postgres minio
+echo "Tirage des images tierces (postgres)..."
+docker compose -f docker-compose-dev.yml pull postgres
 
 # --- 6) Relance ---
 # --remove-orphans : supprime les orphelins détectés

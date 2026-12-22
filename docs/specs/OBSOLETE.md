@@ -25,15 +25,15 @@
   workers) ; tables de synthèse/publication/pgvector supprimées ;
   `role_projects` remplacé par `acquisition_requests`
   (cf. `v2/01-protocole-mcp.md` §4).
-- `02-foundations.md` — infra conservée (compose, MinIO, coffre) ; cible
+- `02-foundations.md` — infra conservée (compose, coffre ; MinIO retiré le 2026-12-22) ; cible
   de déploiement = host `usage=ressources` du portail devpod ; extension
   pgvector plus requise.
 - `03-scrapers.md` — conservée ; contrats figés **sauf le bloc `output`**,
   révisé par le lot "relais audio volume local" (2026-10-10) : le scraper
   écrit l'audio dans un volume monté (`{dir, prefix}`) au lieu de l'uploader
   vers MinIO. Le contrat stdin JSON / stdout NDJSON reste figé par ailleurs.
-- `04-transcription.md` — conservée ; l'étape post-transcription devient
-  le dépôt docflow (plus de chunking).
+- `04-transcription.md` — conservée ; le transcript est écrit en base
+  (`transcription_results`), `transcribed` est terminal (2026-12-22).
 - `07-user-stack.md` — conservée moins la configuration Mistral.
 - `11-sequence-diagrams.md` — diagrammes acquisition valides, diagrammes
   synthèse/export obsolètes.

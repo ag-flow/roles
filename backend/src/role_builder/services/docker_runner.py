@@ -27,7 +27,7 @@ log = structlog.get_logger(__name__)
 def env_file(env: dict[str, str]) -> Iterator[str]:
     """Écrit `env` dans un fichier temporaire 0600 pour `docker run --env-file`.
 
-    Passer les secrets (clés SaaS, DATABASE_URL, MINIO_SECRET_KEY, cookies) en
+    Passer les secrets (clés SaaS, DATABASE_URL, cookies) en
     `-e K=V` les exposerait sur la ligne de commande du CLI docker, lisible par
     tout process du host (`ps`, `/proc/<pid>/cmdline`). Un env-file 0600, lu par
     docker au démarrage puis supprimé, retire cette exposition. (`docker inspect`

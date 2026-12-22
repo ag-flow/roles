@@ -89,24 +89,20 @@ async def update_source_item_status(
     status: str,
     *,
     audio_path: str | None = None,
-    transcript_s3_key: str | None = None,
     error: str | None = None,
     pool: asyncpg.Pool,
 ) -> None:
-    """Update status (+ optional audio path / transcript key / error) for a (source_id, platform_item_id)."""
+    """Update status (+ optional audio path / error) for a (source_id, platform_item_id)."""
     query = """
         UPDATE source_items
         SET status = $1,
             audio_path = COALESCE($2, audio_path),
-            transcript_s3_key = COALESCE($3, transcript_s3_key),
-            error = COALESCE($4, error),
+            error = COALESCE($3, error),
             updated_at = now()
-        WHERE source_id = $5 AND platform_item_id = $6
+        WHERE source_id = $4 AND platform_item_id = $5
     """
     async with pool.acquire() as conn:
-        await conn.execute(
-            query, status, audio_path, transcript_s3_key, error, source_id, platform_item_id
-        )
+        await conn.execute(query, status, audio_path, error, source_id, platform_item_id)
 
 
 async def list_items_by_source(

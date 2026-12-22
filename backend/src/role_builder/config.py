@@ -29,9 +29,6 @@ class Settings(BaseSettings):
     )
 
     database_url: str
-    minio_endpoint: str
-    minio_access_key: str
-    minio_secret_key: str
 
     log_level: str = "INFO"
 
@@ -44,8 +41,7 @@ class Settings(BaseSettings):
     disable_orchestrator: bool = False
     disable_ws_relay: bool = False
 
-    # V3 — relais audio par volume local (remplace l'upload MinIO du scraper,
-    # cf. docs/specs/03-scrapers.md). Chemin DANS le conteneur scraper, monté
+    # V3 — relais audio par volume local (cf. docs/specs/03-scrapers.md). Chemin DANS le conteneur scraper, monté
     # depuis le host par le compose/portail devpod (hors scope backend).
     # Défaut aligné sur le contrat documenté : permet au backend de démarrer
     # sans toucher .env tant que l'infra n'a pas posé sa propre valeur — pas
@@ -59,8 +55,8 @@ class Settings(BaseSettings):
     # audio serait perdue avec son système de fichiers éphémère.
     audio_volume_host_dir: str = ""
     # Balayeur d'orphelins (tâche 6, cf. services/audio_sweeper.py) : un
-    # répertoire monté n'a aucun cycle de vie propre — MinIO portait
-    # `keep_audio`, ce paramètre en tient lieu. Un fichier reste tant qu'un
+    # répertoire monté n'a aucun cycle de vie propre, ce paramètre
+    # en tient lieu. Un fichier reste tant qu'un
     # transcription_job encore vivant (pending/claimed/processing) le
     # référence, quel que soit son âge ; sinon il est supprimé après ce
     # délai, pour couvrir le job abandonné, le worker mort ou l'item `failed`
@@ -167,10 +163,6 @@ class Settings(BaseSettings):
     postgres_password: SecretStr = SecretStr("")
     postgres_db: str = ""
     postgres_port: int | None = None
-    minio_root_user: str = ""
-    minio_root_password: SecretStr = SecretStr("")
-    minio_api_port: int | None = None
-    minio_console_port: int | None = None
     backend_port: int | None = None
     frontend_port: int | None = None
     image_tag: str = ""

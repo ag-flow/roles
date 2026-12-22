@@ -161,8 +161,6 @@ async def _handle_item_done(
     pool user (`user_<id>`) était un mécanisme V1 (role_project → user).
     """
     platform_item_id = event["item_id"]
-    # audio_path : chemin de fichier sur le volume local (tâche 1/V3), plus
-    # une clef S3 — colonne et paramètre renommés par la migration 0012.
     audio_path = event.get("audio_path")
     worker_pool_id = "shared_default"
 

@@ -13,7 +13,7 @@ ssh pve "/path/to/00-create-lxc.sh 200 agflow-rolebuilder-test"
 ssh pve "pct push 200 /path/to/03-deploy-rolebuilder.sh /root/03-deploy-rolebuilder.sh"
 ssh pve "pct exec 200 -- env GHCR_OWNER=ag-flow GHCR_USER=mygithub GHCR_TOKEN=ghp_xxx \
     bash /root/03-deploy-rolebuilder.sh"
-# → clone repo + login GHCR + pull images + up + migrate + init MinIO/OpenBao
+# → clone repo + login GHCR + pull images + up + migrate + init OpenBao
 # → output JSON avec ip + image_tag
 
 # 4. Vérifier
@@ -143,14 +143,13 @@ Appelé automatiquement par `00`. Installe :
 
 1. Clone (ou pull) le repo dans `/opt/agflow.roles`
 2. `docker login ghcr.io` avec le PAT GitHub
-3. Génère `.env` depuis `.env.example` avec passwords aléatoires (Postgres, MinIO, OpenBao)
-4. `docker compose pull` (les 5 images applicatives + 3 dépendances : postgres, minio, openbao)
+3. Génère `.env` depuis `.env.example` avec passwords aléatoires (Postgres, OpenBao)
+4. `docker compose pull` (les 5 images applicatives + 2 dépendances : postgres, openbao)
 5. `docker compose up -d`
-6. Wait healthy (postgres + minio + openbao, timeout 120s)
+6. Wait healthy (postgres + openbao, timeout 120s)
 7. Apply migrations SQL via `docker compose exec postgres psql`
-8. Crée 3 buckets MinIO via `docker compose exec minio mc`
-9. Active OpenBao KV v2 via `docker compose exec openbao bao`
-10. Healthcheck final `curl /health/`
+8. Active OpenBao KV v2 via `docker compose exec openbao bao`
+9. Healthcheck final `curl /health/`
 
 ```bash
 # Variables requises : GHCR_OWNER, GHCR_USER, GHCR_TOKEN (PAT read:packages)
@@ -203,7 +202,7 @@ Le fichier `docker-compose.pve2.yml` (à la racine du repo, créé en Phase G) d
 
 - image `ghcr.io/<owner>/agflow-transcription-worker-cuda:latest`
 - runtime `nvidia` (devices : `all`)
-- env : `TRANSCRIPTION_PROVIDER=faster_whisper`, `WORKER_POOL_ID=shared`, accès Postgres + MinIO + (optionnel) Redis
+- env : `TRANSCRIPTION_PROVIDER=faster_whisper`, `WORKER_POOL_ID=shared`, accès Postgres + (optionnel) Redis
 - restart policy `unless-stopped`
 
 ### Étapes de déploiement initial
@@ -223,7 +222,7 @@ Le fichier `docker-compose.pve2.yml` (à la racine du repo, créé en Phase G) d
    ```bash
    git clone https://github.com/<owner>/agflow.roles.git /opt/agflow
    cd /opt/agflow
-   cp .env.example .env   # éditer avec les credentials Postgres / MinIO / etc.
+   cp .env.example .env   # éditer avec les credentials Postgres / etc.
    ```
 
 4. **Pull de l'image worker-cuda**
