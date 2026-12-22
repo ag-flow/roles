@@ -1,8 +1,28 @@
 """Format pivot du transcript (cf. spec 04 § Format pivot)."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
+
+
+def sanitize_for_jsonb(value: Any) -> Any:
+    """Neutralise ce que PostgreSQL refuse dans un `jsonb`, récursivement.
+
+    La transcription est déjà PAYÉE quand elle arrive ici : perdre un caractère
+    illisible ou une probabilité non finie vaut mieux que rejeter le tout.
+    """
+    if isinstance(value, dict):
+        return {sanitize_for_jsonb(k): sanitize_for_jsonb(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [sanitize_for_jsonb(v) for v in value]
+    if isinstance(value, str):
+        # Le NUL et les surrogates isolés sont du JSON valide, mais pas du texte
+        # représentable par PostgreSQL.
+        return value.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
 
 
 @dataclass

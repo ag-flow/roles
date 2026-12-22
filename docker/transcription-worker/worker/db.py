@@ -2,9 +2,8 @@
 
 Lifecycle d'un job (cf. spec 04 § Process d'un job) :
 1. claim_next_job → SELECT FOR UPDATE SKIP LOCKED + UPDATE status='claimed' (atomique)
-2. mark_job_done(provider_used, costs, result_s3_key)
+2. store_result(content, provider_used, costs) : résultat + job + item, atomique
 3. mark_job_failed(error, error_history_entry) : append jsonb + attempts+1
-4. update_source_item_to_transcribed après succès
 
 Workers : register_worker (idempotent ON CONFLICT) + update_worker_status.
 Bascule : reassign_pending_to_shared sur épuisement de clé.
@@ -17,6 +16,8 @@ from typing import Any
 from uuid import UUID
 
 import asyncpg
+
+from worker.pivot import sanitize_for_jsonb
 
 # ─── Jobs ────────────────────────────────────────────────────────────────────
 
@@ -59,38 +60,60 @@ async def claim_next_job(
     return job
 
 
-_MARK_JOB_DONE_SQL = """
+# Le filtre sur le statut EST la garde d'annulation : un job annulé pendant la
+# transcription ne doit être ni ressuscité en `done`, ni produire de résultat.
+_COMPLETE_JOB_SQL = """
     UPDATE transcription_jobs
     SET status = 'done',
-        provider_used = $1,
-        cost_estimate_usd = $2,
-        cost_actual_usd = $3,
-        result_s3_key = $4,
+        provider_used = $2,
+        cost_estimate_usd = $3,
+        cost_actual_usd = $4,
         completed_at = now(),
         updated_at = now()
-    WHERE id = $5
+    WHERE id = $1 AND status IN ('claimed', 'processing')
+    RETURNING source_item_id, tenant_id
+"""
+
+_INSERT_RESULT_SQL = """
+    INSERT INTO transcription_results (source_item_id, tenant_id, provider, content)
+    VALUES ($1, $2, $3, $4::jsonb)
+"""
+
+_MARK_ITEM_TRANSCRIBED_SQL = """
+    UPDATE source_items
+    SET status = 'transcribed', error = NULL, updated_at = now()
+    WHERE id = $1
 """
 
 
-async def mark_job_done(
+async def store_result(
     job_id: UUID,
     *,
+    content: dict[str, Any],
     provider_used: str,
     cost_estimate_usd: float,
     cost_actual_usd: float | None,
-    result_s3_key: str,
     pool: asyncpg.Pool,
-) -> None:
-    """Marque le job comme done et persiste provider + costs + s3_key résultat."""
-    async with pool.acquire() as conn:
-        await conn.execute(
-            _MARK_JOB_DONE_SQL,
-            provider_used,
-            cost_estimate_usd,
-            cost_actual_usd,
-            result_s3_key,
-            job_id,
+) -> bool:
+    """Écrit le transcript et clôt le job et l'item ; False si le job était annulé.
+
+    Une seule transaction : un item `transcribed` sans résultat serait lu comme
+    expiré, et un résultat sans job `done` serait retranscrit, donc repayé.
+    """
+    # allow_nan=False : si l'assainissement laissait passer un non-fini, échouer
+    # ici nomme la cause, là où PostgreSQL parlerait de syntaxe JSON.
+    payload = json.dumps(sanitize_for_jsonb(content), allow_nan=False)
+    async with pool.acquire() as conn, conn.transaction():
+        job = await conn.fetchrow(
+            _COMPLETE_JOB_SQL, job_id, provider_used, cost_estimate_usd, cost_actual_usd
         )
+        if job is None:
+            return False
+        await conn.execute(
+            _INSERT_RESULT_SQL, job["source_item_id"], job["tenant_id"], provider_used, payload
+        )
+        await conn.execute(_MARK_ITEM_TRANSCRIBED_SQL, job["source_item_id"])
+    return True
 
 
 _MARK_JOB_FAILED_SQL = """
@@ -116,26 +139,6 @@ async def mark_job_failed(
     payload = json.dumps(error_history_entry)
     async with pool.acquire() as conn:
         await conn.execute(_MARK_JOB_FAILED_SQL, error, payload, job_id)
-
-
-_UPDATE_SOURCE_ITEM_SQL = """
-    UPDATE source_items
-    SET status = 'transcribed',
-        transcript_s3_key = $1,
-        updated_at = now()
-    WHERE id = $2
-"""
-
-
-async def update_source_item_to_transcribed(
-    source_item_id: UUID,
-    transcript_s3_key: str,
-    *,
-    pool: asyncpg.Pool,
-) -> None:
-    """Marque le source_item comme transcribed et stocke le s3_key du transcript."""
-    async with pool.acquire() as conn:
-        await conn.execute(_UPDATE_SOURCE_ITEM_SQL, transcript_s3_key, source_item_id)
 
 
 _REASSIGN_PENDING_SQL = """

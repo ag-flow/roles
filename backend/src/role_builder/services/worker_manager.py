@@ -102,9 +102,6 @@ class WorkerManager:
             "WORKER_ID": worker_id,
             "TRANSCRIPTION_PROVIDER": provider,
             "DATABASE_URL": settings.database_url,
-            "MINIO_ENDPOINT": settings.minio_endpoint,
-            "MINIO_ACCESS_KEY": settings.minio_access_key,
-            "MINIO_SECRET_KEY": settings.minio_secret_key,
             "LOG_LEVEL": settings.log_level,
         }
         api_key = await resolve_provider_api_key(
@@ -120,8 +117,8 @@ class WorkerManager:
             instance_index=instance_index, image=image,
         )
 
-        # env-file plutôt que -e K=V : la clé SaaS du user, DATABASE_URL et
-        # MINIO_SECRET_KEY ne transitent pas par l'argv du CLI docker (BUG-48).
+        # env-file plutôt que -e K=V : la clé SaaS du user et
+        # DATABASE_URL ne transitent pas par l'argv du CLI docker (BUG-48).
         # docker lit le fichier au `run` (avant de rendre la main en -d), il
         # peut donc être supprimé immédiatement après.
         with env_file(env) as env_path:

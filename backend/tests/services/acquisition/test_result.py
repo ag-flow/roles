@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
@@ -99,13 +99,34 @@ async def test_failed_item_is_failed_with_its_error(pool: asyncpg.Pool) -> None:
     assert (result.status, result.error) == ("failed", "vidéo privée")
 
 
-async def test_cancelled_item_is_failed_with_an_explicit_error(pool: asyncpg.Pool) -> None:
-    """Terminal : `in_progress` ferait interroger l'appelant indéfiniment."""
-    item_id = await seed_item(pool, status="cancelled")
+async def _cancel_request_of(pool: asyncpg.Pool, item_id: UUID) -> None:
+    await pool.execute(
+        "INSERT INTO acquisition_requests "
+        "(request_key, tenant_id, submitted_by, kind, source_id, status) "
+        "SELECT 'annulee', tenant_id, 'test', 'scrape', source_id, 'cancelled' "
+        "FROM source_items WHERE id = $1",
+        item_id,
+    )
+
+
+async def test_unfinished_item_of_a_cancelled_request_is_failed(pool: asyncpg.Pool) -> None:
+    """Rien n'arrivera plus : `in_progress` ferait interroger sans fin."""
+    item_id = await seed_item(pool, status="queued_transcription")
+    await _cancel_request_of(pool, item_id)
 
     result = await get_result(item_id, tenant_id=TENANT_ID, now=NOW, pool=pool)
 
     assert (result.status, result.error) == ("failed", "CANCELLED")
+
+
+async def test_finished_item_of_a_cancelled_request_stays_readable(pool: asyncpg.Pool) -> None:
+    item_id = await seed_item(pool)
+    await insert_result(pool, item_id, created_at=YESTERDAY, content=PIVOT)
+    await _cancel_request_of(pool, item_id)
+
+    result = await get_result(item_id, tenant_id=TENANT_ID, now=NOW, pool=pool)
+
+    assert (result.status, result.result) == ("succeeded", PIVOT)
 
 
 async def test_result_past_retention_is_expired_before_purge(pool: asyncpg.Pool) -> None:

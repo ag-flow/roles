@@ -12,6 +12,7 @@ from uuid import UUID
 import asyncpg
 
 from role_builder.config import settings
+from role_builder.db_helpers import acquisition_requests as ar
 from role_builder.db_helpers import source_items as source_items_helper
 from role_builder.db_helpers.transcription_results import db_get_latest_result
 from role_builder.schemas.results import ItemResult
@@ -32,9 +33,12 @@ async def get_result(
     status = item["status"]
     if status == "failed":
         return ItemResult(item_id=item_id, status="failed", error=item["error"])
-    if status == "cancelled":
-        return ItemResult(item_id=item_id, status="failed", error="CANCELLED")
     if status != "transcribed":
+        # L'annulation porte sur la requête et ne touche pas les items : sans ce
+        # détour, l'appelant interrogerait sans fin une vidéo abandonnée.
+        request = await ar.get_by_source_id(item["source_id"], pool=pool)
+        if request is not None and request["status"] == "cancelled":
+            return ItemResult(item_id=item_id, status="failed", error="CANCELLED")
         return ItemResult(item_id=item_id, status="in_progress")
     return await _resolve_available_result(item_id, tenant_id=tenant_id, now=now, pool=pool)
 

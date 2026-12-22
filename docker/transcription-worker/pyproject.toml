@@ -4,7 +4,6 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "asyncpg>=0.29",
-    "minio>=7.2",
     "httpx>=0.26",
     "pydantic>=2.5",
     "pydantic-settings>=2.1",

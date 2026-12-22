@@ -2,7 +2,7 @@
 
 worker/config.py instancie `Settings()` à l'import, ce qui exige toutes les
 variables required (worker_pool_id, worker_id, transcription_provider,
-database_url, minio_*). On les pose ici avant que tout module worker.* ne soit
+database_url). On les pose ici avant que tout module worker.* ne soit
 importé par les tests.
 """
 from __future__ import annotations
@@ -14,9 +14,6 @@ _DEFAULTS = {
     "WORKER_ID": "rb-worker-test-1",
     "TRANSCRIPTION_PROVIDER": "openai-whisper",
     "DATABASE_URL": "postgresql://test:test@localhost/test",
-    "MINIO_ENDPOINT": "http://localhost:9000",
-    "MINIO_ACCESS_KEY": "test",
-    "MINIO_SECRET_KEY": "test",
     "OPENAI_API_KEY": "sk-test",
 }
 

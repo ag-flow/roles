@@ -74,36 +74,17 @@ class _FailingProvider:
 
 
 @pytest.fixture()
-def patched_calls(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
-    """Patch upload_transcript et helpers db dans worker.main.
-
-    Retourne un dict 'calls' qui collecte tous les appels pour vérif aval.
-    L'audio n'est plus téléchargé (cf. tâche "relais audio volume local") :
-    process_job lit directement `job["audio_path"]` sur le disque, il n'y a
-    donc plus de fonction `download_audio` à patcher ici.
-    """
+def stored(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Remplace store_result (éprouvé sur une vraie base dans test_store_result_db)."""
     from worker import main as wm
 
-    calls: dict[str, list[Any]] = {
-        "upload": [], "mark_done": [], "mark_failed": [], "update_item": [],
-    }
+    calls: list[dict[str, Any]] = []
 
-    def fake_upload(s3_key: str, payload: dict[str, Any]) -> None:
-        calls["upload"].append((s3_key, payload))
+    async def fake_store(job_id: Any, **kwargs: Any) -> bool:
+        calls.append({"job_id": job_id, **kwargs})
+        return True
 
-    async def fake_mark_done(job_id: Any, **kwargs: Any) -> None:
-        calls["mark_done"].append({"job_id": job_id, **kwargs})
-
-    async def fake_mark_failed(job_id: Any, **kwargs: Any) -> None:
-        calls["mark_failed"].append({"job_id": job_id, **kwargs})
-
-    async def fake_update_item(item_id: Any, key: str, **kwargs: Any) -> None:
-        calls["update_item"].append({"item_id": item_id, "key": key})
-
-    monkeypatch.setattr(wm, "upload_transcript", fake_upload)
-    monkeypatch.setattr(wm, "mark_job_done", fake_mark_done)
-    monkeypatch.setattr(wm, "mark_job_failed", fake_mark_failed)
-    monkeypatch.setattr(wm, "update_source_item_to_transcribed", fake_update_item)
+    monkeypatch.setattr(wm, "store_result", fake_store)
     return calls
 
 
@@ -114,11 +95,10 @@ def _write_audio(tmp_path: Path, name: str = "abc.mp3") -> Path:
     return audio_file
 
 
-async def test_process_job_reads_audio_from_path_not_minio(
-    tmp_path: Path, patched_calls: dict[str, list[Any]],
+async def test_process_job_reads_audio_from_path(
+    tmp_path: Path, stored: list[dict[str, Any]],
 ) -> None:
-    """process_job passe job["audio_path"] tel quel au provider, sans passer
-    par MinIO : le module n'expose plus aucune fonction de téléchargement."""
+    """process_job passe job["audio_path"] tel quel au provider."""
     from worker import main as wm
 
     audio_file = _write_audio(tmp_path)
@@ -132,15 +112,14 @@ async def test_process_job_reads_audio_from_path_not_minio(
 
     await wm.process_job(job, provider, pool=object(), settings=wm.settings)
 
-    assert not hasattr(wm, "download_audio")
     assert len(provider.transcribe_calls) == 1
     assert provider.transcribe_calls[0]["audio_path"] == str(audio_file)
 
 
 async def test_audio_file_deleted_after_successful_transcription(
-    tmp_path: Path, patched_calls: dict[str, list[Any]],
+    tmp_path: Path, stored: list[dict[str, Any]],
 ) -> None:
-    """Après un succès complet (mark_done inclus), l'audio est supprimé du
+    """Après un succès complet (résultat stocké), l'audio est supprimé du
     disque partagé : il a fait son office, le retenir gaspillerait l'espace."""
     from worker import main as wm
 
@@ -159,7 +138,7 @@ async def test_audio_file_deleted_after_successful_transcription(
 
 
 async def test_audio_file_kept_when_transcription_fails(
-    tmp_path: Path, patched_calls: dict[str, list[Any]],
+    tmp_path: Path, stored: list[dict[str, Any]],
 ) -> None:
     """Si la transcription échoue, l'audio reste sur le disque : sinon un
     retry n'aurait plus rien à transcrire. Pas de nettoyage dans un `finally`."""
@@ -179,13 +158,12 @@ async def test_audio_file_kept_when_transcription_fails(
 
     assert audio_file.exists()
     # Aucun des effets de succès n'a eu lieu — l'échec a bien coupé la chaîne
-    # avant mark_done, pas seulement avant la suppression.
-    assert patched_calls["mark_done"] == []
-    assert patched_calls["upload"] == []
+    # avant l'écriture du résultat, pas seulement avant la suppression.
+    assert stored == []
 
 
 async def test_unreadable_audio_file_fails_job_with_path_and_perms(
-    tmp_path: Path, patched_calls: dict[str, list[Any]],
+    tmp_path: Path, stored: list[dict[str, Any]],
 ) -> None:
     """Un audio illisible (uid/gid différents entre scraper et worker sur le
     bind mount) fait échouer le job avec un message qui nomme le chemin ET
@@ -218,44 +196,54 @@ async def test_unreadable_audio_file_fails_job_with_path_and_perms(
         audio_file.chmod(0o644)  # restaure pour que tmp_path se nettoie
 
 
-async def test_process_job_computes_transcript_key_from_source_item_id(
-    tmp_path: Path, patched_calls: dict[str, list[Any]],
-) -> None:
-    """transcript_s3_key = <source_item_id>.json — plus de dérivation depuis la
-    clef audio, qui n'est plus une clef S3.
-
-    La clef ne porte PAS le nom du bucket : `upload_transcript` la pose déjà
-    dans `corpus-transcripts`, et la préfixer produisait l'objet
-    `corpus-transcripts/corpus-transcripts/<id>.json`. La même valeur est
-    écrite en base (`result_s3_key`, `transcript_s3_key`) et relue telle quelle
-    par le worker de dépôt côté backend, qui la résout dans ce même bucket —
-    les trois assertions ci-dessous verrouillent cette cohérence."""
-    from worker import main as wm
-
-    audio_file = _write_audio(tmp_path)
-    source_item_id = uuid4()
-    job = {
+def _job(audio_file: Path) -> dict[str, Any]:
+    return {
         "id": uuid4(),
-        "source_item_id": source_item_id,
+        "source_item_id": uuid4(),
         "audio_path": str(audio_file),
         "language": None,
     }
-    provider = _StubProvider()
 
-    await wm.process_job(job, provider, pool=object(), settings=wm.settings)
 
-    expected_key = f"{source_item_id}.json"
-    assert not expected_key.startswith("corpus-transcripts/")
-    upload_key, _payload = patched_calls["upload"][0]
-    assert upload_key == expected_key
-    assert patched_calls["mark_done"][0]["result_s3_key"] == expected_key
-    assert patched_calls["update_item"][0]["key"] == expected_key
+async def test_audio_is_kept_when_storing_the_result_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La base refuse l'écriture : un retry doit retrouver l'audio."""
+    from worker import main as wm
+
+    async def failing_store(*_: Any, **__: Any) -> bool:
+        raise ConnectionError("base injoignable")
+
+    monkeypatch.setattr(wm, "store_result", failing_store)
+    audio_file = _write_audio(tmp_path)
+
+    with pytest.raises(ConnectionError):
+        await wm.process_job(_job(audio_file), _StubProvider(), pool=object(), settings=wm.settings)
+
+    assert audio_file.exists()
+
+
+async def test_audio_is_kept_when_job_was_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rien n'a été stocké : le balayeur d'orphelins ramassera l'audio."""
+    from worker import main as wm
+
+    async def refusing_store(*_: Any, **__: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(wm, "store_result", refusing_store)
+    audio_file = _write_audio(tmp_path)
+
+    await wm.process_job(_job(audio_file), _StubProvider(), pool=object(), settings=wm.settings)
+
+    assert audio_file.exists()
 
 
 async def test_process_job_injects_cost_estimate_in_metadata(
-    tmp_path: Path, patched_calls: dict[str, list[Any]],
+    tmp_path: Path, stored: list[dict[str, Any]],
 ) -> None:
-    """process_job ajoute cost_estimate_usd dans pivot.metadata avant l'upload."""
+    """process_job ajoute cost_estimate_usd dans pivot.metadata avant l'écriture."""
     from worker import main as wm
 
     audio_file = _write_audio(tmp_path)
@@ -269,9 +257,9 @@ async def test_process_job_injects_cost_estimate_in_metadata(
 
     await wm.process_job(job, provider, pool=object(), settings=wm.settings)
 
-    _key, payload = patched_calls["upload"][0]
+    payload = stored[0]["content"]
     # 120s * 0.006/60 = 0.012
     assert payload["metadata"]["cost_estimate_usd"] == pytest.approx(0.012)
     assert "transcribed_at" in payload["metadata"]
-    # mark_job_done reçoit la même valeur
-    assert patched_calls["mark_done"][0]["cost_estimate_usd"] == pytest.approx(0.012)
+    # La colonne de coût du job reçoit la même valeur.
+    assert stored[0]["cost_estimate_usd"] == pytest.approx(0.012)

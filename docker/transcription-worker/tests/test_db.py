@@ -130,32 +130,6 @@ async def test_claim_next_job_select_for_update_skip_locked_then_update(
     assert job_id in update_args
 
 
-async def test_mark_job_done_updates_status_and_costs(
-    stub_conn: _StubConn, stub_pool: Any
-) -> None:
-    """mark_job_done écrit provider_used + costs + result_s3_key."""
-    from worker import db
-
-    job_id = uuid4()
-    await db.mark_job_done(
-        job_id,
-        provider_used="openai-whisper",
-        cost_estimate_usd=0.0123,
-        cost_actual_usd=None,
-        result_s3_key="corpus-transcripts/x.json",
-        pool=stub_pool,
-    )
-    method, query, args = stub_conn.calls[0]
-    assert method == "execute"
-    assert "UPDATE transcription_jobs" in query
-    assert "done" in query
-    assert "openai-whisper" in args
-    assert 0.0123 in args
-    assert None in args  # cost_actual_usd
-    assert "corpus-transcripts/x.json" in args
-    assert job_id in args
-
-
 async def test_mark_job_failed_appends_error_history_and_increments(
     stub_conn: _StubConn, stub_pool: Any
 ) -> None:
@@ -192,25 +166,6 @@ async def test_mark_job_failed_appends_error_history_and_increments(
     )
     assert found, f"entry should be in args: {args}"
     assert job_id in args
-
-
-async def test_update_source_item_to_transcribed_writes_status_and_key(
-    stub_conn: _StubConn, stub_pool: Any
-) -> None:
-    """update_source_item_to_transcribed écrit status='transcribed' + transcript_s3_key."""
-    from worker import db
-
-    item_id = uuid4()
-    await db.update_source_item_to_transcribed(
-        item_id, "corpus-transcripts/x.json", pool=stub_pool
-    )
-    method, query, args = stub_conn.calls[0]
-    assert method == "execute"
-    assert "UPDATE source_items" in query
-    assert "transcribed" in query
-    assert "transcript_s3_key" in query
-    assert "corpus-transcripts/x.json" in args
-    assert item_id in args
 
 
 async def test_reassign_pending_to_shared_returns_count(
