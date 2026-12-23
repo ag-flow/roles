@@ -1105,7 +1105,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.110" },
     { name = "harpocrate", editable = "src/role_builder/secrets" },
     { name = "httpx", specifier = ">=0.26" },
-    { name = "mcp", specifier = ">=1.28.0" },
+    { name = "mcp", specifier = ">=1.28.0,<2" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.8" },
     { name = "pydantic", specifier = ">=2.5" },
     { name = "pydantic-settings", specifier = ">=2.1" },

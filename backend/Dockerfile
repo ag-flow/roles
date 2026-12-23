@@ -2,7 +2,10 @@ FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    PATH=/opt/venv/bin:$PATH
 
 # curl pour le healthcheck du compose ; ffmpeg pour l'extraction audio des
 # vidéos uploadées (cf. services/acquisition/upload/audio_extraction.py)
@@ -19,7 +22,10 @@ RUN pip install --no-cache-dir uv
 COPY backend/pyproject.toml backend/uv.lock /app/
 # Le package local harpocrate doit être présent avant l'install (path dependency dans pyproject.toml).
 COPY backend/src/role_builder/secrets/ /app/src/role_builder/secrets/
-RUN uv pip install --system --no-cache .
+# `sync --locked` et non `uv pip install .`, qui ignore uv.lock : l'image
+# prendrait d'autres versions que celles des tests.
+# `--no-install-project` : le code vient de PYTHONPATH, copié plus bas.
+RUN uv sync --locked --no-dev --no-install-project --no-cache
 
 COPY backend/src/ /app/src/
 # Bundle des migrations DB pour exécution automatique au startup
