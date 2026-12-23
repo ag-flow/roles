@@ -1,4 +1,4 @@
-# Stack `roles` pour Komodo, livrée par l'Action `deploy-dev` (deploy-dev.ts).
+# Stack `roles-dev` pour Komodo, nommée et livrée par l'Action `deploy-dev` (deploy-dev.ts).
 #
 # Ce dépôt est public : aucune valeur secrète ici. `[[NOM:TYPE]]` désigne une
 # variable Komodo que l'Action crée si elle manque et ne change jamais ensuite :
@@ -7,7 +7,6 @@
 #   INPUT      valeur non secrète, passée en argument de l'Action
 
 [[stack]]
-name = "roles"
 description = "Service de transcription"
 
 [stack.config]

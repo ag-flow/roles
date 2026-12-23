@@ -73,7 +73,7 @@ def _created(result: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def _with_environment(environment: str) -> dict[str, Any]:
     config = {**STACK["stack"][0]["config"], "environment": environment}
-    return {"stack": [{"name": "roles", "config": config}]}
+    return {"stack": [{"config": config}]}
 
 
 def test_first_delivery_creates_variables_then_the_stack() -> None:
@@ -88,6 +88,7 @@ def test_first_delivery_creates_variables_then_the_stack() -> None:
     assert [n for n, v in created.items() if not v["is_secret"]] == ["ROLES_NEXTAUTH_URL"]
     kind, params = result["writes"][-1]
     assert kind == "CreateStack"
+    assert params["name"] == "roles-dev"
     assert params["config"]["server"] == "komodo1"
     assert params["config"]["file_contents"] == ""
     environment = params["config"]["environment"]
@@ -103,7 +104,7 @@ def test_next_delivery_keeps_variables_and_needs_no_value() -> None:
     names = tuple(_created(_run()))
 
     result = _run(
-        args={**ARGS, "values": {}}, variables=names, stacks=({"id": "abc", "name": "roles"},)
+        args={**ARGS, "values": {}}, variables=names, stacks=({"id": "abc", "name": "roles-dev"},)
     )
 
     assert result["error"] is None
@@ -186,7 +187,7 @@ def test_default_settings_apply_to_every_project() -> None:
 def test_project_can_override_a_default_setting() -> None:
     config = {**STACK["stack"][0]["config"], "auto_update": False}
 
-    result = _run(toml={"stack": [{"name": "roles", "config": config}]})
+    result = _run(toml={"stack": [{"config": config}]})
 
     assert result["writes"][-1][1]["config"]["auto_update"] is False
 
@@ -203,3 +204,9 @@ def test_empty_webhook_secret_is_refused() -> None:
 
     assert "ROLES_WEBHOOK_SECRET" in result["error"]
     assert result["writes"] == []
+
+
+def test_stack_of_another_name_is_left_alone() -> None:
+    result = _run(stacks=({"id": "abc", "name": "roles"},))
+
+    assert result["writes"][-1][0] == "CreateStack"

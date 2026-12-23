@@ -4,6 +4,7 @@
 // Arguments : { repo: "org/projet", ref: "dev", path: "deploy/komodo/x.toml",
 //               values: { VARIABLE_FOURNIE: "..." } }
 // Crée les variables manquantes, puis crée ou met à jour la stack. Ne déploie pas.
+// La stack s'appelle <projet>-dev, d'après le nom du dépôt.
 // `ref` : branche ou commit où lire `path`. GitHub peut servir une branche avec
 // quelques minutes de retard, un commit jamais.
 // `komodo`, `ARGS` et `TOML` sont fournis par Komodo.
@@ -48,11 +49,13 @@ const response = await fetch(url);
 if (!response.ok) throw new Error(`${url} : HTTP ${response.status}`);
 const stacks = TOML.parse(await response.text()).stack ?? [];
 if (stacks.length !== 1) throw new Error("le fichier doit déclarer exactement une stack");
-const { name: stackName, description = "", config } = stacks[0];
+const { description = "", config } = stacks[0];
 // Sans ce contrôle, un projet pourrait déployer le code d'un autre dépôt.
 if (config.repo !== repo) throw new Error(`le fichier vise ${config.repo}, pas ${repo}`);
 
-const prefix = `${stackName.toUpperCase().replaceAll(/[^A-Z0-9]/g, "_")}_`;
+const project = repo.split("/")[1].toLowerCase();
+const stackName = `${project}-dev`;
+const prefix = `${project.toUpperCase().replaceAll(/[^A-Z0-9]/g, "_")}_`;
 const known = new Map((await komodo.read("ListVariables", {})).map((v) => [v.name, v.value]));
 const existing = (await komodo.read("ListStacks", {})).find((s) => s.name === stackName);
 
