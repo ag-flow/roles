@@ -20,12 +20,16 @@ def test_backend_starts_when_partitions_cannot_be_created(
     async def no_migration(_dir: Path, **_: Any) -> list[str]:
         return []
 
+    async def no_prune(_value: str, **_: Any) -> None:
+        return None
+
     async def failing_partitions(**kwargs: Any) -> int:
         calls.append(kwargs)
         raise asyncpg.CheckViolationError("la partition par défaut contient déjà ce jour")
 
     monkeypatch.setattr(main.settings, "disable_migrations", False)
     monkeypatch.setattr(main, "run_migrations", no_migration)
+    monkeypatch.setattr(main, "apply_prune", no_prune)
     monkeypatch.setattr(main, "ensure_partitions", failing_partitions)
 
     with client:

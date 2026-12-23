@@ -14,6 +14,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from role_builder import __version__
+from role_builder.auth.accounts import apply_prune, check_configuration
+from role_builder.auth.bootstrap_gate import BootstrapGate
 from role_builder.config import settings
 from role_builder.db import db_pool
 from role_builder.logging_setup import configure_logging
@@ -99,6 +101,7 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
             "SECRET_ENCRYPTION_KEY manquante — générée par dev-deploy.sh, ou : "
             "openssl rand -base64 32 | tr '+/' '-_'"
         )
+    check_configuration()
     if db_pool._pool is None:  # noqa: SLF001 — autorise injection en tests
         await db_pool.connect()
 
@@ -111,6 +114,7 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
             _resolve_migrations_dir(), pool=db_pool.pool,
         )
         log.info("migrations.lifespan.applied", count=len(applied))
+        await apply_prune(settings.prune_users, pool=db_pool.pool)
         # Au démarrage et pas seulement chaque nuit : après un arrêt de plus
         # d'une semaine, les partitions créées d'avance sont épuisées.
         # Repli volontaire en cas d'échec : la partition par défaut reçoit les
@@ -183,6 +187,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(BootstrapGate)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in settings.cors_allow_origins.split(",") if o.strip()],

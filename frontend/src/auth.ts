@@ -25,18 +25,11 @@ declare module '@auth/core/jwt' {
 }
 
 /**
- * Mode admin local — auth sans OIDC.
- *
- * Activé via ``LOCAL_ADMIN_ENABLED=true``. Le provider Credentials envoie
- * (username, password) au backend ``POST /api/auth/local-login`` qui valide
- * contre le ``.env`` et retourne un JWT HS256 signé localement. Ce JWT est
- * stocké dans la session NextAuth et envoyé en Bearer pour les API calls,
- * exactement comme un JWT Keycloak.
- *
- * Utilité : permettre à un admin de se connecter sans Keycloak (dev, test,
- * environnements isolés). À désactiver en prod.
+ * Comptes locaux — auth sans OIDC. Le provider Credentials envoie identifiant
+ * et mot de passe au backend, qui rend un JWT HS256. Ce JWT est stocké dans la
+ * session NextAuth et envoyé en Bearer, exactement comme un JWT Keycloak.
  */
-const localAdminEnabled = process.env.LOCAL_ADMIN_ENABLED === 'true';
+const localAuthEnabled = process.env.AUTH_LOCAL_ENABLED === 'true';
 
 const backendInternalUrl =
   process.env.BACKEND_INTERNAL_URL ??
@@ -55,11 +48,11 @@ if (process.env.KEYCLOAK_ISSUER_URL) {
   );
 }
 
-if (localAdminEnabled) {
+if (localAuthEnabled) {
   providers.push(
     Credentials({
       id: 'local-admin',
-      name: 'Admin local',
+      name: 'Compte local',
       credentials: {
         username: { label: 'Identifiant', type: 'text' },
         password: { label: 'Mot de passe', type: 'password' },
@@ -133,5 +126,5 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   },
 });
 
-export const isLocalAdminEnabled = localAdminEnabled;
+export const isLocalAuthEnabled = localAuthEnabled;
 export const isKeycloakEnabled = Boolean(process.env.KEYCLOAK_ISSUER_URL);

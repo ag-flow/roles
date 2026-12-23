@@ -33,9 +33,9 @@ SECRET_ENCRYPTION_KEY = [[ROLES_UAT_SECRET_ENCRYPTION_KEY:BASE64-32]]
 MCP_AUTH_TOKEN = [[ROLES_UAT_MCP_AUTH_TOKEN:HEX-32]]
 NEXTAUTH_SECRET = [[ROLES_UAT_NEXTAUTH_SECRET:HEX-32]]
 
-LOCAL_ADMIN_ENABLED = true
-LOCAL_ADMIN_USER = admin
-# Mot de passe du compte admin, à lire dans Komodo, Settings > Variables
-LOCAL_ADMIN_PASSWORD = [[ROLES_UAT_LOCAL_ADMIN_PASSWORD:HEX-12]]
+# Aucun compte par défaut : le premier inscrit sur le site devient admin.
+AUTH_LOCAL_ENABLED = true
+# Durable : reconnaît une personne par son email, jamais stocké en clair.
+EMAIL_HASH_KEY = [[ROLES_UAT_EMAIL_HASH_KEY:HEX-32]]
 LOCAL_ADMIN_SECRET = [[ROLES_UAT_LOCAL_ADMIN_SECRET:HEX-32]]
 """

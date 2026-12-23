@@ -137,18 +137,18 @@ class Settings(BaseSettings):
     # une liste vide et le menu reste caché.
     apps_file: str | None = None
 
-    # Phase 2 — Mode admin local (auth sans OIDC).
-    # Activé via local_admin_enabled=true ET local_admin_password non vide.
-    # Le frontend appelle POST /api/auth/local-login (user/pwd) → reçoit un
-    # JWT HS256 signé avec local_admin_secret. Toutes les routes API
-    # acceptent ce JWT en plus des JWT Keycloak (RS256/JWKS).
-    # Pour la prod : laisser disabled. Pour dev/test : enabled + définir
-    # local_admin_password ET local_admin_secret (min 32 chars).
-    local_admin_enabled: bool = False
-    local_admin_user: str = "admin"
-    local_admin_password: str = ""
+    # Comptes locaux (docflow globals, « STANDARD — Gestion des utilisateurs ») :
+    # le premier inscrit sur une base vide devient admin. Leurs jetons HS256
+    # sont acceptés en plus des JWT Keycloak (RS256/JWKS).
+    auth_local_enabled: bool = True
+    # Signe les jetons locaux, 32 caractères minimum.
     local_admin_secret: str = ""
-    local_admin_email: str = ""
+    # Clef du HMAC des emails. Durable : la changer empêche de reconnaître une
+    # personne déjà inscrite par son email.
+    email_hash_key: SecretStr = SecretStr("")
+    # Vide les comptes au démarrage, une seule fois par valeur (cf.
+    # auth.accounts.apply_prune). Vide ou false : rien.
+    prune_users: str = ""
     # Durée de vie du JWT local en secondes (défaut 12h).
     local_admin_token_ttl_s: int = 43200
 

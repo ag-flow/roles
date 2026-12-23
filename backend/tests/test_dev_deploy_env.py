@@ -21,6 +21,9 @@ MINIO_ROOT_PASSWORD=valeur-secrete
 DEPOSIT_MODE=stub
 STUB_DEPOSIT_DIR=/tmp/x
 DISABLE_DEPOSIT_WORKER=false
+LOCAL_ADMIN_ENABLED=true
+LOCAL_ADMIN_PASSWORD=ancien-mdp
+LOCAL_ADMIN_SECRET=garde-aussi
 MY_MINIO_NOTE=pas-a-nous
 """
 
@@ -48,7 +51,7 @@ def test_obsolete_keys_are_removed_and_the_rest_is_kept(tmp_path: Path) -> None:
     _drop_obsolete(env_file)
 
     assert env_file.read_text(encoding="utf-8") == (
-        "# MinIO\nPOSTGRES_PASSWORD=garde-moi\nMY_MINIO_NOTE=pas-a-nous\n"
+        "# MinIO\nPOSTGRES_PASSWORD=garde-moi\nLOCAL_ADMIN_SECRET=garde-aussi\nMY_MINIO_NOTE=pas-a-nous\n"
     )
 
 
@@ -60,6 +63,7 @@ def test_removal_logs_names_but_never_values(tmp_path: Path) -> None:
 
     assert "MINIO_ROOT_PASSWORD" in output
     assert "valeur-secrete" not in output
+    assert "ancien-mdp" not in output
 
 
 def test_second_run_changes_nothing_and_stays_silent(tmp_path: Path) -> None:

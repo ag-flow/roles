@@ -60,17 +60,16 @@ services:
       GHCR_OWNER: ${GHCR_OWNER:-ag-flow}
       SCRAPER_IMAGE_TAG: ${SCRAPER_IMAGE_TAG:-latest}
       WORKER_IMAGE_TAG: ${WORKER_IMAGE_TAG:-latest}
-      # Connexion : Keycloak et/ou administrateur local
+      # Connexion : Keycloak et/ou comptes locaux
       KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-}
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}
       KEYCLOAK_AUDIENCE: ${KEYCLOAK_AUDIENCE:-}
       # Figé : une variable du .env ne doit pas pouvoir ouvrir la production.
       DISABLE_AUTH: "false"
-      LOCAL_ADMIN_ENABLED: ${LOCAL_ADMIN_ENABLED:-false}
-      LOCAL_ADMIN_USER: ${LOCAL_ADMIN_USER:-admin}
-      LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
-      LOCAL_ADMIN_SECRET: ${LOCAL_ADMIN_SECRET:-}
-      LOCAL_ADMIN_EMAIL: ${LOCAL_ADMIN_EMAIL:-}
+      AUTH_LOCAL_ENABLED: ${AUTH_LOCAL_ENABLED:-true}
+      LOCAL_ADMIN_SECRET: ${LOCAL_ADMIN_SECRET:?à poser dans le .env}
+      EMAIL_HASH_KEY: ${EMAIL_HASH_KEY:?à poser dans le .env}
+      PRUNE_USERS: ${PRUNE_USERS:-}
       LOCAL_ADMIN_TOKEN_TTL_S: ${LOCAL_ADMIN_TOKEN_TTL_S:-43200}
     # apps.json n'est volontairement pas monté : collé dans Komodo, le fichier
     # n'existerait pas à côté du compose. Seul effet : menu d'applications masqué.
@@ -93,7 +92,7 @@ services:
       KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-}
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
-      LOCAL_ADMIN_ENABLED: ${LOCAL_ADMIN_ENABLED:-false}
+      AUTH_LOCAL_ENABLED: ${AUTH_LOCAL_ENABLED:-true}
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
 

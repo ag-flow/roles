@@ -1,11 +1,51 @@
-import { isLocalAdminEnabled, isKeycloakEnabled, signIn } from '@/auth';
+import { redirect } from 'next/navigation';
+import { isKeycloakEnabled, isLocalAuthEnabled, signIn } from '@/auth';
+import { AuthButton } from '@/components/AuthButton';
+import { AuthField } from '@/components/AuthField';
+import { BootstrapForm } from '@/components/BootstrapForm';
+import { bootstrapMessage, createFirstAccount, getBootstrapState } from '@/lib/bootstrap';
 
-// Lit les env vars (LOCAL_ADMIN_*, KEYCLOAK_ISSUER_URL) à chaque requête
+// Lit les env vars (AUTH_LOCAL_ENABLED, KEYCLOAK_ISSUER_URL) à chaque requête
 // plutôt qu'au build. Sinon le rendu SSG du build CI fige la page sur
 // l'état où aucune méthode d'auth n'est configurée.
 export const dynamic = 'force-dynamic';
 
-export default function LoginPage() {
+async function loginWithKeycloak() {
+  'use server';
+  await signIn('keycloak', { redirectTo: '/' });
+}
+
+async function loginLocally(data: FormData) {
+  'use server';
+  await signIn('local-admin', {
+    username: String(data.get('username') ?? ''),
+    password: String(data.get('password') ?? ''),
+    redirectTo: '/',
+  });
+}
+
+async function register(data: FormData) {
+  'use server';
+  const field = (name: string) => String(data.get(name) ?? '');
+  const error = await createFirstAccount({
+    username: field('username'),
+    email: field('email'),
+    password: field('password'),
+    confirmation: field('confirmation'),
+  });
+  if (error) redirect(`/login?erreur=${error}`);
+  await loginLocally(data);
+}
+
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: { erreur?: string };
+}) {
+  const state = isLocalAuthEnabled ? await getBootstrapState() : 'done';
+  const message = bootstrapMessage(state === 'unavailable' ? 'unavailable' : searchParams.erreur);
+  const bootstrap = state === 'required';
+
   return (
     <main
       style={{
@@ -15,133 +55,39 @@ export default function LoginPage() {
         fontFamily: 'system-ui, sans-serif',
       }}
     >
-      <h1>Connexion à Role Builder</h1>
+      <h1>{bootstrap ? 'Créer le compte administrateur' : 'Connexion à Role Builder'}</h1>
 
-      {isKeycloakEnabled && (
-        <section style={{ marginBottom: '2rem' }}>
-          <p style={{ color: '#666', marginBottom: '0.75rem' }}>
-            Authentification Keycloak (production).
-          </p>
-          <form
-            action={async () => {
-              'use server';
-              await signIn('keycloak', { redirectTo: '/' });
-            }}
-          >
-            <button
-              type="submit"
-              style={{
-                padding: '0.75rem 1.5rem',
-                fontSize: '1rem',
-                backgroundColor: '#1f883d',
-                color: 'white',
-                border: 'none',
-                borderRadius: 6,
-                cursor: 'pointer',
-                width: '100%',
-              }}
-            >
-              Se connecter avec Keycloak
-            </button>
-          </form>
-        </section>
+      {message && (
+        <p role="alert" style={{ color: '#dc2626' }}>
+          {message}
+        </p>
       )}
 
-      {isLocalAdminEnabled && (
-        <section
-          style={{
-            marginTop: isKeycloakEnabled ? '2rem' : 0,
-            paddingTop: isKeycloakEnabled ? '1rem' : 0,
-            borderTop: isKeycloakEnabled ? '1px solid #e5e7eb' : 'none',
-          }}
-        >
-          <p style={{ color: '#666', marginBottom: '0.75rem' }}>
-            Connexion administrateur local.
-          </p>
-          <form
-            action={async (formData) => {
-              'use server';
-              await signIn('local-admin', {
-                username: String(formData.get('username') ?? ''),
-                password: String(formData.get('password') ?? ''),
-                redirectTo: '/',
-              });
-            }}
-          >
-            <label
-              style={{
-                display: 'block',
-                marginBottom: '0.75rem',
-                fontSize: '0.9rem',
-              }}
-            >
-              <span style={{ display: 'block', marginBottom: '0.25rem' }}>
-                Identifiant
-              </span>
-              <input
-                name="username"
-                type="text"
-                required
-                autoComplete="username"
-                style={{
-                  width: '100%',
-                  padding: '0.5rem',
-                  border: '1px solid #d1d5db',
-                  borderRadius: 4,
-                  fontSize: '1rem',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </label>
-            <label
-              style={{
-                display: 'block',
-                marginBottom: '1rem',
-                fontSize: '0.9rem',
-              }}
-            >
-              <span style={{ display: 'block', marginBottom: '0.25rem' }}>
-                Mot de passe
-              </span>
-              <input
-                name="password"
-                type="password"
-                required
-                autoComplete="current-password"
-                style={{
-                  width: '100%',
-                  padding: '0.5rem',
-                  border: '1px solid #d1d5db',
-                  borderRadius: 4,
-                  fontSize: '1rem',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </label>
-            <button
-              type="submit"
-              style={{
-                padding: '0.75rem 1.5rem',
-                fontSize: '1rem',
-                backgroundColor: '#2563eb',
-                color: 'white',
-                border: 'none',
-                borderRadius: 6,
-                cursor: 'pointer',
-                width: '100%',
-              }}
-            >
-              Se connecter
-            </button>
-          </form>
-        </section>
+      {bootstrap && <BootstrapForm action={register} />}
+
+      {!bootstrap && isKeycloakEnabled && (
+        <form action={loginWithKeycloak} style={{ marginBottom: '2rem' }}>
+          <AuthButton label="Se connecter avec Keycloak" color="#1f883d" />
+        </form>
       )}
 
-      {!isKeycloakEnabled && !isLocalAdminEnabled && (
+      {!bootstrap && isLocalAuthEnabled && (
+        <form action={loginLocally}>
+          <AuthField label="Identifiant" name="username" autoComplete="username" />
+          <AuthField
+            label="Mot de passe"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+          />
+          <AuthButton label="Se connecter" />
+        </form>
+      )}
+
+      {!isKeycloakEnabled && !isLocalAuthEnabled && (
         <p style={{ color: '#dc2626' }}>
           Aucune méthode d&apos;authentification n&apos;est configurée. Définissez
-          KEYCLOAK_ISSUER_URL côté frontend, ou activez l&apos;admin local
-          (LOCAL_ADMIN_ENABLED + LOCAL_ADMIN_PASSWORD côté backend).
+          KEYCLOAK_ISSUER_URL, ou activez les comptes locaux (AUTH_LOCAL_ENABLED).
         </p>
       )}
     </main>

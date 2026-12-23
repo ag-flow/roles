@@ -5,10 +5,12 @@ set -euo pipefail
 
 service="$1"
 export GHCR_OWNER=smoke IMAGE_TAG=smoke COMPOSE_PROJECT_NAME=smoke
-export POSTGRES_PASSWORD MCP_AUTH_TOKEN NEXTAUTH_SECRET SECRET_ENCRYPTION_KEY AUDIO_VOLUME_HOST_DIR
+export POSTGRES_PASSWORD MCP_AUTH_TOKEN NEXTAUTH_SECRET SECRET_ENCRYPTION_KEY LOCAL_ADMIN_SECRET EMAIL_HASH_KEY AUDIO_VOLUME_HOST_DIR
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 MCP_AUTH_TOKEN=$(openssl rand -hex 32)
 NEXTAUTH_SECRET=$(openssl rand -hex 32)
+LOCAL_ADMIN_SECRET=$(openssl rand -hex 32)
+EMAIL_HASH_KEY=$(openssl rand -hex 32)
 SECRET_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')
 AUDIO_VOLUME_HOST_DIR=$(mktemp -d)
 export NEXTAUTH_URL=http://localhost:3000
@@ -26,6 +28,8 @@ case "$service" in
   backend)
     compose up -d --wait --wait-timeout 150 backend
     curl -fsS http://localhost:8000/health/
+    # Base neuve : l'inscription du premier admin doit être proposée.
+    curl -fsS http://localhost:8000/api/auth/bootstrap | grep -q '"required":true'
     ;;
   frontend)
     # Sans le backend : son image se construit en parallèle, dans un autre job.

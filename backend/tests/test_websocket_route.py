@@ -65,6 +65,7 @@ def app_with_stub_relay(
     monkeypatch.setattr(_settings, "disable_worker_manager", True, raising=False)
     monkeypatch.setattr(_settings, "disable_scheduler", True, raising=False)
     monkeypatch.setattr(_settings, "disable_auth", True, raising=False)
+    monkeypatch.setattr(_settings, "auth_local_enabled", False, raising=False)
     monkeypatch.setattr(_settings, "disable_migrations", True, raising=False)
     monkeypatch.setattr(_settings, "disable_mcp_server", True, raising=False)
 

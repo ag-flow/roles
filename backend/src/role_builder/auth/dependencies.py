@@ -1,11 +1,11 @@
-"""FastAPI dependencies pour l'auth (Keycloak OIDC + admin local optionnel).
+"""FastAPI dependencies pour l'auth (Keycloak OIDC + comptes locaux).
 
 Expose ``get_current_user``, qui valide l'access token Bearer et renvoie un
 ``CurrentUser``. Trois modes :
 
 1. ``settings.disable_auth=True`` → bypass total (tests/dev), retourne un user fixe.
-2. JWT issuer ``"agflow-roles-local-admin"`` → validation HS256 locale
-   (cf. ``role_builder.auth.local_admin``). Activé via ``settings.local_admin_enabled``.
+2. JWT issuer ``"agflow-roles-local-admin"`` → validation HS256 locale, puis
+   relecture du compte en base. Activé via ``settings.auth_local_enabled``.
 3. JWT Keycloak (RS256, JWKS) → validation OIDC standard.
 
 Le dispatcher inspecte le claim ``iss`` SANS valider la signature pour choisir
@@ -21,8 +21,11 @@ from uuid import UUID
 from fastapi import Header, HTTPException, status
 
 from role_builder.auth import local_admin
+from role_builder.auth.accounts import FIRST_ADMIN_ID
 from role_builder.auth.keycloak import InvalidTokenError, KeycloakValidator
 from role_builder.config import TENANT_ID_DEFAULT, settings
+from role_builder.db import db_pool
+from role_builder.db_helpers.users import get_account_by_session
 
 
 @dataclass
@@ -51,16 +54,11 @@ def _get_validator() -> KeycloakValidator:
 
 
 def _disabled_user() -> CurrentUser:
-    """User stub du mode ``disable_auth``, construit à l'appel.
-
-    Pas une constante de module : ``local_admin_email`` doit être lu au
-    moment de la requête, sinon la valeur vue à l'import est figée (et les
-    tests qui patchent les settings polluent les suivants).
-    """
+    """User stub du mode ``disable_auth``."""
     return CurrentUser(
-        user_id=UUID("00000000-0000-0000-0000-000000000001"),
+        user_id=FIRST_ADMIN_ID,
         username="dev-disabled-auth",
-        email=settings.local_admin_email or None,
+        email=None,
         tenant_id=TENANT_ID_DEFAULT,
         raw_token={},
     )
@@ -83,14 +81,34 @@ def _claims_to_user(claims: dict[str, Any]) -> CurrentUser:
     )
 
 
-async def _validate_token(token: str) -> dict[str, Any]:
-    """Dispatch local admin (HS256) vs Keycloak (RS256) selon le claim ``iss``."""
-    if settings.local_admin_enabled and local_admin.is_local_admin_token(token):
-        try:
-            return local_admin.verify_token(token)
-        except local_admin.LocalAdminAuthError as exc:
-            raise InvalidTokenError(str(exc)) from exc
-    return await _get_validator().validate(token)
+async def _resolve_local_user(token: str) -> CurrentUser:
+    """Compte d'un jeton local, relu en base à CHAQUE requête.
+
+    La signature seule ne suffit pas : un compte purgé garderait l'accès
+    jusqu'à l'expiration de son jeton.
+    """
+    try:
+        claims = local_admin.verify_token(token)
+        ids = UUID(claims["sub"]), UUID(claims["sid"])
+    except (local_admin.LocalAdminAuthError, ValueError, TypeError, AttributeError) as exc:
+        raise InvalidTokenError("invalid local token") from exc
+    account = await get_account_by_session(*ids, pool=db_pool.pool)
+    if account is None:
+        raise InvalidTokenError("unknown account")
+    return CurrentUser(
+        user_id=account.id,
+        username=account.username,
+        email=None,
+        tenant_id=account.tenant_id,
+        raw_token=claims,
+    )
+
+
+async def _resolve_user(token: str) -> CurrentUser:
+    """Compte local (HS256) ou Keycloak (RS256) selon le claim ``iss``."""
+    if settings.auth_local_enabled and local_admin.is_local_admin_token(token):
+        return await _resolve_local_user(token)
+    return _claims_to_user(await _get_validator().validate(token))
 
 
 async def get_current_user(
@@ -109,8 +127,7 @@ async def get_current_user(
 
     token = authorization[len("Bearer ") :]
     try:
-        claims = await _validate_token(token)
-        return _claims_to_user(claims)
+        return await _resolve_user(token)
     except InvalidTokenError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -138,5 +155,4 @@ async def authenticate_websocket(token: str | None) -> CurrentUser:
     if not token:
         raise InvalidTokenError("missing token")
 
-    claims = await _validate_token(token)
-    return _claims_to_user(claims)
+    return await _resolve_user(token)

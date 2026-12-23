@@ -59,13 +59,11 @@ services:
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}
       KEYCLOAK_AUDIENCE: ${KEYCLOAK_AUDIENCE:-}
       DISABLE_AUTH: ${DISABLE_AUTH:-false}
-      # Auth admin local (sans OIDC). Activé via LOCAL_ADMIN_ENABLED=true
-      # avec LOCAL_ADMIN_PASSWORD non vide ET LOCAL_ADMIN_SECRET (>=32 chars).
-      # Le frontend appelle /api/auth/local-login avec ces creds.
-      LOCAL_ADMIN_ENABLED: ${LOCAL_ADMIN_ENABLED:-false}
-      LOCAL_ADMIN_USER: ${LOCAL_ADMIN_USER:-admin}
-      LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
+      # Comptes locaux : le premier inscrit devient admin.
+      AUTH_LOCAL_ENABLED: ${AUTH_LOCAL_ENABLED:-true}
       LOCAL_ADMIN_SECRET: ${LOCAL_ADMIN_SECRET:-}
+      EMAIL_HASH_KEY: ${EMAIL_HASH_KEY:-}
+      PRUNE_USERS: ${PRUNE_USERS:-}
       LOCAL_ADMIN_TOKEN_TTL_S: ${LOCAL_ADMIN_TOKEN_TTL_S:-43200}
     volumes:
       # Cross-app launcher menu — éditable côté CT sans rebuild
@@ -91,11 +89,8 @@ services:
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-}
       NEXTAUTH_URL: ${NEXTAUTH_URL:-}
       AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-true}
-      # Auth admin local (sans OIDC). Le frontend lit LOCAL_ADMIN_ENABLED
-      # pour afficher le form login local sur /login. L'authorize() appelle
-      # le backend /api/auth/local-login qui valide contre LOCAL_ADMIN_*
-      # (côté backend) et retourne un JWT propagé en Bearer.
-      LOCAL_ADMIN_ENABLED: ${LOCAL_ADMIN_ENABLED:-false}
+      # Affiche l'inscription puis la connexion locale sur /login.
+      AUTH_LOCAL_ENABLED: ${AUTH_LOCAL_ENABLED:-true}
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
 

@@ -59,6 +59,9 @@ def client(stubbed_env: None, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(_settings, "disable_worker_manager", True, raising=False)
     monkeypatch.setattr(_settings, "disable_scheduler", True, raising=False)
     monkeypatch.setattr(_settings, "disable_auth", True, raising=False)
+    # Les comptes locaux exigent une vraie base (cf. test_accounts_*) : un test
+    # qui réactive l'authentification ici éprouve le seul mode Keycloak.
+    monkeypatch.setattr(_settings, "auth_local_enabled", False, raising=False)
     monkeypatch.setattr(_settings, "disable_migrations", True, raising=False)
     monkeypatch.setattr(_settings, "disable_mcp_server", True, raising=False)
     monkeypatch.setattr(db_module.db_pool, "_pool", _StubPool(), raising=False)

@@ -189,9 +189,15 @@ if _env_needs_generation LOCAL_ADMIN_SECRET; then
     echo "==> LOCAL_ADMIN_SECRET généré"
 fi
 
-if _env_needs_generation LOCAL_ADMIN_PASSWORD; then
-    _env_set LOCAL_ADMIN_PASSWORD "$(openssl rand -hex 12)"
-    echo "==> LOCAL_ADMIN_PASSWORD généré"
+if _env_needs_generation EMAIL_HASH_KEY; then
+    _env_set EMAIL_HASH_KEY "$(openssl rand -hex 32)"
+    echo "==> EMAIL_HASH_KEY générée"
+fi
+
+# Ancien nom du réglage : son choix est repris, sinon une instance limitée à
+# Keycloak se rouvrirait à la connexion locale en se mettant à jour.
+if [ -z "$(_env_get AUTH_LOCAL_ENABLED)" ] && [ -n "$(_env_get LOCAL_ADMIN_ENABLED)" ]; then
+    _env_set AUTH_LOCAL_ENABLED "$(_env_get LOCAL_ADMIN_ENABLED)"
 fi
 
 if _env_needs_generation NEXTAUTH_SECRET; then
@@ -253,7 +259,7 @@ unset -f _env_needs_generation
 # version antérieure bloquerait son démarrage hors compose. On journalise les
 # NOMS, jamais les valeurs — certaines sont des secrets.
 _env_drop_obsolete() {
-    local pattern='^(MINIO_[A-Z_]+|DEPOSIT_[A-Z_]+|STUB_DEPOSIT_DIR|DISABLE_DEPOSIT_WORKER)='
+    local pattern='^(MINIO_[A-Z_]+|DEPOSIT_[A-Z_]+|STUB_DEPOSIT_DIR|DISABLE_DEPOSIT_WORKER|LOCAL_ADMIN_(ENABLED|USER|PASSWORD|EMAIL))='
     local names
     names="$(grep -oE "$pattern" "$ENV_FILE" | tr -d '=' | tr '\n' ' ' || true)"
     [ -z "$names" ] && return 0
