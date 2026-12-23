@@ -1,18 +1,19 @@
-# Stack `roles` pour un Resource Sync Komodo.
+# Stack `roles` pour Komodo. Livraison : python3 deploy/komodo/setup_komodo.py
 #
 # Ce dépôt est public : aucune valeur secrète ici. `[[NOM]]` est remplacé au
-# déploiement par la variable de ce nom (Komodo, Settings > Variables, case
-# « secret » cochée). La commande au-dessus de chaque secret sert à en générer
-# la valeur UNE fois : Komodo ne l'exécute pas.
+# déploiement par la variable Komodo de ce nom. La ligne au-dessus de chaque
+# `[[NOM]]` est une consigne lue par setup_komodo.py, qui crée la variable :
+#   # openssl ...            valeur générée, une seule fois
+#   # demander : texte       valeur saisie au clavier
+#   # demander secret : texte   idem, masquée
 #
 # Côté Resource Sync, laisser `delete` et le « Managed Mode » désactivés :
 # `delete` supprimerait des ressources, le Managed Mode peut réécrire ce
-# fichier avec les secrets en clair. Filtrer sur le tag `roles`.
+# fichier avec les secrets en clair.
 
 [[stack]]
 name = "roles"
 description = "Service de transcription"
-tags = ["roles"]
 
 [stack.config]
 server = "komodo1"
@@ -27,13 +28,15 @@ FRONTEND_PORT = 3000
 AUDIO_VOLUME_HOST_DIR = /srv/roles/audio
 RESULT_RETENTION_DAYS = 30
 
-# URL publique du service, sans / final (non secrète)
+# demander : URL publique du service, sans / final
 NEXTAUTH_URL = [[ROLES_NEXTAUTH_URL]]
 
-# openssl rand -hex 24   (durable : la base est créée avec)
+# Durables : la base est créée avec le premier, le second y chiffre les secrets.
+# openssl rand -hex 24
 POSTGRES_PASSWORD = [[ROLES_POSTGRES_PASSWORD]]
-# openssl rand -base64 32 | tr '+/' '-_'   (durable : chiffre les secrets en base)
+# openssl rand -base64 32 | tr '+/' '-_'
 SECRET_ENCRYPTION_KEY = [[ROLES_SECRET_ENCRYPTION_KEY]]
+
 # openssl rand -hex 32
 MCP_AUTH_TOKEN = [[ROLES_MCP_AUTH_TOKEN]]
 # openssl rand -hex 32
@@ -41,7 +44,7 @@ NEXTAUTH_SECRET = [[ROLES_NEXTAUTH_SECRET]]
 
 LOCAL_ADMIN_ENABLED = true
 LOCAL_ADMIN_USER = admin
-# openssl rand -hex 12
+# demander secret : mot de passe du compte admin de roles
 LOCAL_ADMIN_PASSWORD = [[ROLES_LOCAL_ADMIN_PASSWORD]]
 # openssl rand -hex 32
 LOCAL_ADMIN_SECRET = [[ROLES_LOCAL_ADMIN_SECRET]]
