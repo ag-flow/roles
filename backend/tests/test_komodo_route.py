@@ -75,6 +75,20 @@ def test_refusal_of_the_tunnel_is_reported() -> None:
     assert "refus du tunnel" in result["error"]
 
 
+def test_slow_tunnel_restart_is_a_success_when_the_route_is_saved() -> None:
+    result = _run(route_timeout="saved")
+
+    assert result["error"] is None
+    assert _kinds(result).count("route") == 1
+    assert "roles.example.org" in result["out"][-1]
+
+
+def test_timeout_without_saved_route_is_a_failure() -> None:
+    result = _run(route_timeout="lost")
+
+    assert "roles.example.org" in result["error"]
+
+
 @pytest.mark.parametrize(
     "info",
     [

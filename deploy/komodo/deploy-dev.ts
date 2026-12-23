@@ -167,7 +167,7 @@ async function callTunnel(path, options = {}) {
   const answer = await fetch(`${TUNNEL_API}${path}`, {
     ...options,
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(180_000),
   });
   if (answer.status === 404) return null;
   const body = await answer.json();
@@ -210,6 +210,18 @@ async function planRoute() {
   return { hostname, service, exists: rule !== null };
 }
 
+async function addRoute(hostname, service) {
+  try {
+    await callTunnel("", { method: "POST", body: JSON.stringify({ hostname, service }) });
+  } catch (error) {
+    if (error.name !== "TimeoutError") throw error;
+    // La réponse n'arrive qu'après le redémarrage du tunnel, parfois long : la
+    // route enregistrée fait foi, pas le délai.
+    const rule = await callTunnel(`/${hostname}`);
+    if (rule?.service !== service) throw new Error(`${hostname} : route non enregistrée, délai dépassé`);
+  }
+}
+
 async function waitFor(service) {
   for (let attempt = 0; attempt < 40; attempt++) {
     try {
@@ -234,6 +246,6 @@ if (route) {
   const { hostname, service, exists } = route;
   await waitFor(service);
   // Chaque ajout redémarre le tunnel et coupe tous les sites quelques secondes.
-  if (!exists) await callTunnel("", { method: "POST", body: JSON.stringify({ hostname, service }) });
+  if (!exists) await addRoute(hostname, service);
   console.log(`https://${hostname} : ${exists ? "déjà en place" : "ajoutée"}, vers ${service}`);
 }
