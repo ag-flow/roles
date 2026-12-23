@@ -28,7 +28,7 @@ open http://<LXC_IP>:3000              # frontend
 Workflows GitHub Actions :
 
 - **`test.yml`** — déclenché sur push/PR. 4 jobs en parallèle : backend (pytest + ruff), scraper YouTube (pytest + ruff), worker transcription (pytest + ruff), frontend (vitest + typecheck + lint). ~3-5 min.
-- **`build-app.yml`** — déclenché sur push `main` et tags `v*`. Build & push matriciel de 2 images applicatives sur GHCR : `backend-roles` et `frontend-roles`. ~3-5 min.
+- **`build-app.yml`** — déclenché sur push `main`, `dev` et tags `v*`. Build & push matriciel de 2 images applicatives sur GHCR : `backend-roles` et `frontend-roles`. ~3-5 min.
 - **`build-scrapers.yml`** — déclenché sur push `main` et tags `v*`. Build & push 4 images sur GHCR : `agflow-scraper-{base,youtube,instagram,tiktok}`. ~5-8 min.
 - **`build-workers.yml`** — déclenché sur push `main` et tags `v*`. Build & push matriciel de 2 images worker transcription sur GHCR : `agflow-transcription-worker` (CPU, base `python:3.12-slim`) et `agflow-transcription-worker-cuda` (GPU, base `nvidia/cuda:12.4.0-cudnn-runtime-ubuntu22.04`). ~6-10 min (CUDA plus long).
 
@@ -53,6 +53,7 @@ Images publiées sous `ghcr.io/<owner>/<image>:<tag>`. Tags :
 
 - `:sha-<short>` — un par commit
 - `:latest` — dernier push `main`
+- `:dev` — dernier push `dev` (`backend-roles` et `frontend-roles` seulement), déployé par Komodo (`deploy/komodo/roles.toml`)
 - `:vX.Y.Z` — quand un tag `v*` est poussé
 
 Auth : chaque workflow utilise `${{ secrets.GITHUB_TOKEN }}` avec `permissions: packages: write`. Aucun PAT manuel requis pour la publication CI.

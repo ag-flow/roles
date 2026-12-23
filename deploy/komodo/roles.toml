@@ -1,0 +1,48 @@
+# Stack `roles` pour un Resource Sync Komodo.
+#
+# Ce dépôt est public : aucune valeur secrète ici. `[[NOM]]` est remplacé au
+# déploiement par la variable de ce nom (Komodo, Settings > Variables, case
+# « secret » cochée). La commande au-dessus de chaque secret sert à en générer
+# la valeur UNE fois : Komodo ne l'exécute pas.
+#
+# Côté Resource Sync, laisser `delete` et le « Managed Mode » désactivés :
+# `delete` supprimerait des ressources, le Managed Mode peut réécrire ce
+# fichier avec les secrets en clair. Filtrer sur le tag `roles`.
+
+[[stack]]
+name = "roles"
+description = "Service de transcription"
+tags = ["roles"]
+
+[stack.config]
+server = "komodo1"
+repo = "ag-flow/roles"
+branch = "dev"
+file_paths = ["docker-compose.yml"]
+environment = """
+IMAGE_TAG = dev
+GHCR_OWNER = ag-flow
+BACKEND_PORT = 8000
+FRONTEND_PORT = 3000
+AUDIO_VOLUME_HOST_DIR = /srv/roles/audio
+RESULT_RETENTION_DAYS = 30
+
+# URL publique du service, sans / final (non secrète)
+NEXTAUTH_URL = [[ROLES_NEXTAUTH_URL]]
+
+# openssl rand -hex 24   (durable : la base est créée avec)
+POSTGRES_PASSWORD = [[ROLES_POSTGRES_PASSWORD]]
+# openssl rand -base64 32 | tr '+/' '-_'   (durable : chiffre les secrets en base)
+SECRET_ENCRYPTION_KEY = [[ROLES_SECRET_ENCRYPTION_KEY]]
+# openssl rand -hex 32
+MCP_AUTH_TOKEN = [[ROLES_MCP_AUTH_TOKEN]]
+# openssl rand -hex 32
+NEXTAUTH_SECRET = [[ROLES_NEXTAUTH_SECRET]]
+
+LOCAL_ADMIN_ENABLED = true
+LOCAL_ADMIN_USER = admin
+# openssl rand -hex 12
+LOCAL_ADMIN_PASSWORD = [[ROLES_LOCAL_ADMIN_PASSWORD]]
+# openssl rand -hex 32
+LOCAL_ADMIN_SECRET = [[ROLES_LOCAL_ADMIN_SECRET]]
+"""

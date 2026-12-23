@@ -2,9 +2,14 @@ name: build-app
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     tags: ["v*"]
   workflow_dispatch: {}
+
+# Deux push rapprochés : sans file d'attente, le build le plus ancien pourrait
+# finir en dernier et reprendre le tag mobile (dev, latest).
+concurrency:
+  group: build-app-${{ github.ref }}
 
 env:
   REGISTRY: ghcr.io
@@ -38,6 +43,7 @@ jobs:
           IMAGE="${REGISTRY}/${OWNER_LC}/${{ matrix.component.name }}"
           TAGS="${IMAGE}:sha-${GITHUB_SHA:0:7}"
           if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then TAGS="${TAGS},${IMAGE}:latest"; fi
+          if [[ "${GITHUB_REF}" == "refs/heads/dev" ]]; then TAGS="${TAGS},${IMAGE}:dev"; fi
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then TAGS="${TAGS},${IMAGE}:${GITHUB_REF_NAME}"; fi
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
