@@ -1,0 +1,153 @@
+"""Action Komodo livrer-stack.ts, exécutée par Node face à un faux Komodo."""
+
+from __future__ import annotations
+
+import base64
+import json
+import shutil
+import subprocess
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+ACTION = (ROOT / "deploy/komodo/livrer-stack.ts").read_text(encoding="utf-8")
+STACK = tomllib.loads((ROOT / "deploy/komodo/roles.toml").read_text(encoding="utf-8"))
+ARGS = {
+    "repo": "ag-flow/roles",
+    "ref": "dev",
+    "path": "deploy/komodo/roles.toml",
+    "values": {"ROLES_NEXTAUTH_URL": "https://roles.example.org"},
+}
+
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node absent")
+
+# Même enveloppe que Komodo : script dans une fonction async, trois globales.
+HARNESS = """
+const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const writes = [], fetched = [], out = [];
+const ARGS = input.args;
+const TOML = { parse: () => input.toml };
+const fetch = async (url) => (fetched.push(url), { ok: true, text: async () => "" });
+const console = { log: (line) => out.push(line) };
+const komodo = {
+  read: async (kind) => (kind === "ListVariables" ? input.variables : input.stacks),
+  write: async (kind, params) => { writes.push([kind, params]); },
+};
+async function main() {
+%s
+}
+main().then(() => null, (e) => e.message).then((error) =>
+  process.stdout.write(JSON.stringify({ writes, fetched, out, error })));
+"""
+
+
+def _run(
+    args: dict[str, Any] = ARGS,
+    toml: dict[str, Any] = STACK,
+    variables: tuple[str, ...] = (),
+    stacks: tuple[dict[str, str], ...] = (),
+) -> dict[str, Any]:
+    payload = {
+        "args": args,
+        "toml": toml,
+        "variables": [{"name": name} for name in variables],
+        "stacks": list(stacks),
+    }
+    done = subprocess.run(
+        ["node", "-e", HARNESS % ACTION],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(done.stdout)
+
+
+def _created(result: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {p["name"]: p for kind, p in result["writes"] if kind == "CreateVariable"}
+
+
+def _with_environment(environment: str) -> dict[str, Any]:
+    config = {**STACK["stack"][0]["config"], "environment": environment}
+    return {"stack": [{"name": "roles", "config": config}]}
+
+
+def test_first_delivery_creates_variables_then_the_stack() -> None:
+    result = _run()
+
+    assert result["error"] is None
+    created = _created(result)
+    assert len(created) == 7
+    assert len(created["ROLES_POSTGRES_PASSWORD"]["value"]) == 48
+    key = created["ROLES_SECRET_ENCRYPTION_KEY"]["value"]
+    assert len(base64.urlsafe_b64decode(key)) == 32
+    assert [n for n, v in created.items() if not v["is_secret"]] == ["ROLES_NEXTAUTH_URL"]
+    kind, params = result["writes"][-1]
+    assert kind == "CreateStack"
+    assert params["config"]["server"] == "komodo1"
+    assert params["config"]["file_contents"] == ""
+    assert result["fetched"] == [
+        "https://raw.githubusercontent.com/ag-flow/roles/dev/deploy/komodo/roles.toml"
+    ]
+
+
+def test_next_delivery_keeps_variables_and_needs_no_value() -> None:
+    names = tuple(_created(_run()))
+
+    result = _run(
+        args={**ARGS, "values": {}}, variables=names, stacks=({"id": "abc", "name": "roles"},)
+    )
+
+    assert result["error"] is None
+    assert [kind for kind, _ in result["writes"]] == ["UpdateStack"]
+    assert result["writes"][0][1]["id"] == "abc"
+
+
+def test_log_never_shows_a_secret() -> None:
+    result = _run()
+
+    log = "\n".join(result["out"])
+    assert "ROLES_POSTGRES_PASSWORD" in log
+    assert not [v for v in _created(result).values() if v["value"] in log]
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [
+        "A = [[ROLES_A]]",
+        "# openssl rand -hex 32; id\nA = [[ROLES_A]]",
+        "# openssl rand -hex 4\nA = [[ROLES_A]]",
+        "# openssl rand -hex 32\nA = [[OSSIE_A]]",
+        "# openssl rand -hex 32\nA = x[[ROLES_A]]y",
+        "# openssl rand -hex 32\nA = [[ROLES_A]]\n# fournie\nB = [[ROLES_B]]",
+    ],
+)
+def test_faulty_environment_is_refused_before_any_write(environment: str) -> None:
+    result = _run(toml=_with_environment(environment))
+
+    assert result["error"]
+    assert result["writes"] == []
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"repo": "ag-flow/autre"},
+        {"repo": "x"},
+        {"ref": ""},
+        {"path": "../x.toml"},
+        {"values": {"ROLES_NEXTAUTH_URL": "x$HOME"}},
+    ],
+)
+def test_faulty_argument_is_refused_before_any_write(override: dict[str, Any]) -> None:
+    result = _run(args={**ARGS, **override})
+
+    assert result["error"]
+    assert result["writes"] == []
+
+
+def test_action_text_is_not_altered_by_komodo_interpolation() -> None:
+    assert "[[" not in ACTION

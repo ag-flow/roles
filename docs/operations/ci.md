@@ -53,7 +53,7 @@ Images publiées sous `ghcr.io/<owner>/<image>:<tag>`. Tags :
 
 - `:sha-<short>` — un par commit
 - `:latest` — dernier push `main`
-- `:dev` — dernier push `dev` (`backend-roles` et `frontend-roles` seulement), déployé par Komodo : `deploy/komodo/roles.toml`, préparé par `deploy/komodo/setup_komodo.py`
+- `:dev` — dernier push `dev` (`backend-roles` et `frontend-roles` seulement), déployé par Komodo : `deploy/komodo/roles.toml`, livré par l'Action Komodo `livrer-stack`
 - `:vX.Y.Z` — quand un tag `v*` est poussé
 
 Auth : chaque workflow utilise `${{ secrets.GITHUB_TOKEN }}` avec `permissions: packages: write`. Aucun PAT manuel requis pour la publication CI.
