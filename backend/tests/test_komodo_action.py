@@ -24,7 +24,7 @@ ARGS = {
     "values": {"ROLES_NEXTAUTH_URL": "https://roles.example.org"},
 }
 SERVERS = [
-    {"name": "autre", "info": {"address": "https://192.0.2.1:8120"}},
+    {"name": "serveur-uat", "info": {"address": "https://192.0.2.1:8120"}},
     {"name": "komodo1", "info": {"address": "https://192.0.2.8:8120"}},
 ]
 

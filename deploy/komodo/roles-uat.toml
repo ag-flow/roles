@@ -1,7 +1,7 @@
 # Stack `roles-uat` pour Komodo, nommée et livrée par l'Action `deploy-uat` (deploy-uat.ts).
 #
 # Ce dépôt est public : aucune valeur secrète ici. `[[NOM:TYPE]]` désigne une
-# variable Komodo que l'Action crée si elle manque et ne change jamais ensuite :
+# variable Komodo que l'Action crée si elle manque et ne change plus, sauf INPUT :
 #   HEX-n      n octets aléatoires, en hexadécimal
 #   BASE64-n   n octets aléatoires, en base64 url-safe
 #   INPUT      valeur non secrète, passée en argument de l'Action

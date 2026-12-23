@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from tests.test_komodo_action import ACTION, STACK, _run
+from tests.test_komodo_action import ACTION, ARGS, STACK, _run
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node absent")
 
@@ -119,7 +119,7 @@ def test_faulty_public_section_stops_before_deploying(public: dict[str, str]) ->
 
 @pytest.mark.parametrize("url", ["ancien", "http://a.example.org", "https://a.example.org/x"])
 def test_unusable_public_url_stops_before_deploying(url: str) -> None:
-    result = _run(variables=("ROLES_NEXTAUTH_URL",), known_value=url)
+    result = _run(args={**ARGS, "values": {"ROLES_NEXTAUTH_URL": url}})
 
     assert "public.url" in result["error"]
     assert result["events"] == []

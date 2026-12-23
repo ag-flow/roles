@@ -67,12 +67,17 @@ const projectPrefix = `${project.toUpperCase().replaceAll(/[^A-Z0-9]/g, "_")}_`;
 // environnements, et changer leur nom changerait les secrets d'une base en place.
 const prefix = ENVIRONMENT === "dev" ? projectPrefix : `${projectPrefix}${ENVIRONMENT.toUpperCase()}_`;
 if (!server && !config.server) throw new Error("argument server absent, et aucun serveur dans le fichier");
+const servers = (await komodo.read("ListServers", {})).map((s) => s.name);
+if (!servers.includes(server ?? config.server)) {
+  throw new Error(`serveur ${server ?? config.server} inconnu, noms exacts : ${servers.join(", ")}`);
+}
 const known = new Map((await komodo.read("ListVariables", {})).map((v) => [v.name, v.value]));
 const existing = (await komodo.read("ListStacks", {})).find((s) => s.name === stackName);
 
 // Tout est résolu avant la première écriture : une consigne fautive ne laisse
 // pas Komodo à moitié préparé.
 const missing = [];
+const changed = [];
 function addMissing(name, kind) {
   const value = resolveValue(name, kind);
   missing.push({ name, kind, value });
@@ -88,7 +93,13 @@ const environment = config.environment.split("\n").map((line) => {
   if (!name.startsWith(prefix) || (ENVIRONMENT === "dev" && name.startsWith(`${prefix}UAT_`))) {
     throw new Error(`${name} : variable d'un autre projet ou environnement (préfixe ${prefix})`);
   }
-  if (known.has(name)) {
+  // Seule une valeur fournie peut changer : un secret régénéré couperait
+  // l'accès à la base en place.
+  if (known.has(name) && kind === "INPUT" && values[name] !== undefined && values[name] !== known.get(name)) {
+    const value = resolveValue(name, kind);
+    changed.push({ name, value });
+    known.set(name, value);
+  } else if (known.has(name)) {
     console.log(`variable ${name} : déjà là, gardée`);
   } else {
     addMissing(name, kind);
@@ -104,6 +115,10 @@ const webhookSecret = `${prefix}WEBHOOK_SECRET`;
 if (!known.has(webhookSecret)) addMissing(webhookSecret, "HEX-32");
 if (!known.get(webhookSecret)) throw new Error(`${webhookSecret} : variable vide, à supprimer`);
 
+for (const { name, value } of changed) {
+  await komodo.write("UpdateVariableValue", { name, value });
+  console.log(`variable ${name} : remplacée par ${value}`);
+}
 for (const { name, kind, value } of missing) {
   await komodo.write("CreateVariable", {
     name,
