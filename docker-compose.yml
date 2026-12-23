@@ -1,87 +1,101 @@
-# services:
-#   postgres:
-#     image: pgvector/pgvector:pg16
-#     environment:
-#       POSTGRES_USER: ${POSTGRES_USER:-rb}
-#       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-#       POSTGRES_DB: ${POSTGRES_DB:-role_builder}
-#     volumes:
-#       - postgres_data:/var/lib/postgresql/data
-#     ports:
-#       - "${POSTGRES_PORT:-5432}:5432"
-#     healthcheck:
-#       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rb} -d ${POSTGRES_DB:-role_builder}"]
-#       interval: 5s
-#       timeout: 3s
-#       retries: 10
+# Production : images publiées sur GHCR, rien n'est construit sur la cible.
+# Se déploie depuis Komodo, stack pointée sur ce dépôt ou contenu collé dans
+# l'interface. Les variables sont décrites dans .env.example.
+#
+# `:?` au lieu d'un défaut : dev-deploy.sh ne passe pas ici pour compléter le
+# .env, donc une valeur absente doit arrêter le déploiement avec un message.
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à poser dans le .env}
+      POSTGRES_DB: ${POSTGRES_DB:-role_builder}
+    # Pas de `ports`, contrairement au compose de dev : la base porte les
+    # secrets chiffrés des utilisateurs et le serveur est partagé.
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rb} -d ${POSTGRES_DB:-role_builder}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
-#   backend:
-#     image: ghcr.io/${GHCR_OWNER:-yoops}/backend-roles:${IMAGE_TAG:-latest}
-#     depends_on:
-#       postgres:
-#         condition: service_healthy
-#     environment:
-#       HARPOCRATE_API_TOKEN: ${HARPOCRATE_API_TOKEN:-}
-#       HARPOCRATE_API_URL: ${HARPOCRATE_API_URL:-https://vault.yoops.org}
-#       DATABASE_URL: postgresql://${POSTGRES_USER:-rb}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-role_builder}
-#       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-#       # Cookies scraping (vides = contenus publics seulement)
-#       YOUTUBE_COOKIES_B64: ${YOUTUBE_COOKIES_B64:-}
-#       INSTAGRAM_COOKIES_B64: ${INSTAGRAM_COOKIES_B64:-}
-#       TIKTOK_COOKIES_B64: ${TIKTOK_COOKIES_B64:-}
-#       MAX_CONCURRENT_SCRAPERS: ${MAX_CONCURRENT_SCRAPERS:-5}
-#       SCRAPER_IMAGE_TAG: ${IMAGE_TAG:-latest}
-#       # Clés SaaS de transcription
-#       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-#       DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
-#       ASSEMBLYAI_API_KEY: ${ASSEMBLYAI_API_KEY:-}
-#       SPEECHMATICS_API_KEY: ${SPEECHMATICS_API_KEY:-}
-#       WORKER_AUTO_STOP_THRESHOLD_S: ${WORKER_AUTO_STOP_THRESHOLD_S:-300}
-#       WORKER_AUTO_STOP_PERIOD_S: ${WORKER_AUTO_STOP_PERIOD_S:-60}
-#       WORKER_IMAGE_TAG: ${IMAGE_TAG:-latest}
-#       GHCR_OWNER: ${GHCR_OWNER:-}
-#       # Auth Keycloak — vide en mode tests/dev (DISABLE_AUTH=true)
-#       KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-}
-#       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}
-#       KEYCLOAK_AUDIENCE: ${KEYCLOAK_AUDIENCE:-}
-#       DISABLE_AUTH: ${DISABLE_AUTH:-false}
-#       # Auth admin local (sans OIDC). Activé via LOCAL_ADMIN_ENABLED=true
-#       # avec LOCAL_ADMIN_PASSWORD non vide ET LOCAL_ADMIN_SECRET (>=32 chars).
-#       # Le frontend appelle /api/auth/local-login avec ces creds.
-#       LOCAL_ADMIN_ENABLED: ${LOCAL_ADMIN_ENABLED:-false}
-#       LOCAL_ADMIN_USER: ${LOCAL_ADMIN_USER:-admin}
-#       LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
-#       LOCAL_ADMIN_SECRET: ${LOCAL_ADMIN_SECRET:-}
-#       LOCAL_ADMIN_TOKEN_TTL_S: ${LOCAL_ADMIN_TOKEN_TTL_S:-43200}
-#     volumes:
-#       # Cross-app launcher menu — éditable côté CT sans rebuild
-#       - ./apps.json:/app/apps.json:ro
-#     ports:
-#       - "${BACKEND_PORT:-8000}:8000"
+  backend:
+    # Pas de repli sur `latest` : ce tag ne suit que main.
+    image: ghcr.io/${GHCR_OWNER:-ag-flow}/backend-roles:${IMAGE_TAG:?à poser dans le .env}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Le mot de passe entre tel quel dans une URL : hexadécimal uniquement.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rb}:${POSTGRES_PASSWORD:?à poser dans le .env}@postgres:5432/${POSTGRES_DB:-role_builder}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?à poser dans le .env}
+      # Vide, le backend laisserait /mcp ouvert sans authentification.
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?à poser dans le .env}
+      CORS_ALLOW_ORIGINS: ${NEXTAUTH_URL:?à poser dans le .env}
+      RESULT_RETENTION_DAYS: ${RESULT_RETENTION_DAYS:-30}
+      # Scrapers et audio
+      YOUTUBE_COOKIES_B64: ${YOUTUBE_COOKIES_B64:-}
+      INSTAGRAM_COOKIES_B64: ${INSTAGRAM_COOKIES_B64:-}
+      TIKTOK_COOKIES_B64: ${TIKTOK_COOKIES_B64:-}
+      MAX_CONCURRENT_SCRAPERS: ${MAX_CONCURRENT_SCRAPERS:-5}
+      AUDIO_VOLUME_DIR: ${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
+      # Chemin sur le serveur. Jamais de défaut : il désarmerait les gardes du
+      # backend qui refusent un job dont l'audio serait perdu.
+      AUDIO_VOLUME_HOST_DIR: ${AUDIO_VOLUME_HOST_DIR:?à poser dans le .env}
+      AUDIO_ORPHAN_RETENTION_H: ${AUDIO_ORPHAN_RETENTION_H:-48}
+      AUDIO_MIN_FREE_GB: ${AUDIO_MIN_FREE_GB:-5}
+      AUDIO_SWEEP_INTERVAL_MIN: ${AUDIO_SWEEP_INTERVAL_MIN:-60}
+      # Transcription
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      ASSEMBLYAI_API_KEY: ${ASSEMBLYAI_API_KEY:-}
+      SPEECHMATICS_API_KEY: ${SPEECHMATICS_API_KEY:-}
+      WORKER_AUTO_STOP_THRESHOLD_S: ${WORKER_AUTO_STOP_THRESHOLD_S:-300}
+      WORKER_AUTO_STOP_PERIOD_S: ${WORKER_AUTO_STOP_PERIOD_S:-60}
+      GHCR_OWNER: ${GHCR_OWNER:-ag-flow}
+      SCRAPER_IMAGE_TAG: ${SCRAPER_IMAGE_TAG:-latest}
+      WORKER_IMAGE_TAG: ${WORKER_IMAGE_TAG:-latest}
+      # Connexion : Keycloak et/ou administrateur local
+      KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}
+      KEYCLOAK_AUDIENCE: ${KEYCLOAK_AUDIENCE:-}
+      # Figé : une variable du .env ne doit pas pouvoir ouvrir la production.
+      DISABLE_AUTH: "false"
+      LOCAL_ADMIN_ENABLED: ${LOCAL_ADMIN_ENABLED:-false}
+      LOCAL_ADMIN_USER: ${LOCAL_ADMIN_USER:-admin}
+      LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
+      LOCAL_ADMIN_SECRET: ${LOCAL_ADMIN_SECRET:-}
+      LOCAL_ADMIN_EMAIL: ${LOCAL_ADMIN_EMAIL:-}
+      LOCAL_ADMIN_TOKEN_TTL_S: ${LOCAL_ADMIN_TOKEN_TTL_S:-43200}
+    # apps.json n'est volontairement pas monté : collé dans Komodo, le fichier
+    # n'existerait pas à côté du compose. Seul effet : menu d'applications masqué.
+    volumes:
+      - ${AUDIO_VOLUME_HOST_DIR:?à poser dans le .env}:${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
 
-#   frontend:
-#     image: ghcr.io/${GHCR_OWNER:-yoops}/frontend-roles:${IMAGE_TAG:-latest}
-#     depends_on:
-#       - backend
-#     environment:
-#       NEXT_PUBLIC_API_URL: http://localhost:${BACKEND_PORT:-8000}
-#       BACKEND_INTERNAL_URL: http://backend:8000
-#       # Auth.js + provider Keycloak (côté frontend Next.js)
-#       KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-}
-#       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}
-#       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
-#       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-}
-#       NEXTAUTH_URL: ${NEXTAUTH_URL:-}
-#       AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-true}
-#       # Auth admin local (sans OIDC). Le frontend lit LOCAL_ADMIN_ENABLED
-#       # pour afficher le form login local sur /login. L'authorize() appelle
-#       # le backend /api/auth/local-login qui valide contre LOCAL_ADMIN_*
-#       # (côté backend) et retourne un JWT propagé en Bearer.
-#       LOCAL_ADMIN_ENABLED: ${LOCAL_ADMIN_ENABLED:-false}
-#       HARPOCRATE_API_TOKEN: ${HARPOCRATE_API_TOKEN:-}
-#       HARPOCRATE_API_URL: ${HARPOCRATE_API_URL:-https://vault.yoops.org}
-#     ports:
-#       - "${FRONTEND_PORT:-3000}:3000"
+  frontend:
+    image: ghcr.io/${GHCR_OWNER:-ag-flow}/frontend-roles:${IMAGE_TAG:?à poser dans le .env}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?à poser dans le .env}
+      NEXTAUTH_URL: ${NEXTAUTH_URL:?à poser dans le .env}
+      AUTH_TRUST_HOST: "true"
+      KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
+      LOCAL_ADMIN_ENABLED: ${LOCAL_ADMIN_ENABLED:-false}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
 
-# volumes:
-#   postgres_data:
+volumes:
+  postgres_data:
