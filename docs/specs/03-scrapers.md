@@ -95,7 +95,9 @@ Pas de connexion par OAuth : yt-dlp ne la prend plus en charge pour YouTube.
 
 ## Mise à jour de yt-dlp
 
-Chaque lundi, le workflow `update-yt-dlp` prend la dernière version, télécharge une vraie vidéo par
-plateforme et ne publie que si les trois passent. Détail : `docs/operations/ci.md`.
+La version est figée dans `docker/downloader/uv.lock`. Pour en changer :
+`uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs --upgrade-package deno`.
 
-Le même essai se lance à la main dans le conteneur : `python -m downloader.check`.
+`python -m downloader.check`, dans le conteneur, télécharge une vraie vidéo par plateforme et sort en
+erreur si l'une échoue. Il se lance **sur le serveur** : YouTube bloque les machines de GitHub. La
+mise à jour hebdomadaire automatique reste à mettre en place (`docs/operations/ci.md`).
