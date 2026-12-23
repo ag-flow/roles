@@ -53,8 +53,11 @@ Images publiées sous `ghcr.io/<owner>/<image>:<tag>`. Tags :
 
 - `:sha-<short>` — un par commit
 - `:latest` — dernier push `main`
-- `:dev` — dernier push `dev` (`backend-roles` et `frontend-roles` seulement), déployé par Komodo : `deploy/komodo/roles.toml`, livré par l'Action Komodo `deploy-dev`
+- `:dev` — dernier push `dev` (`backend-roles` et `frontend-roles` seulement), stack Komodo `roles-dev` (`deploy/komodo/roles.toml`, Action `deploy-dev`)
+- `:uat` — dernier push `main` (mêmes images), stack Komodo `roles-uat` (`deploy/komodo/roles-uat.toml`, Action `deploy-uat`)
 - `:vX.Y.Z` — quand un tag `v*` est poussé
+
+Une fois les images publiées, `build-app` appelle le webhook de la stack correspondante. Secrets GitHub du dépôt : `KOMODO_URL`, `KOMODO_DEV_WEBHOOK_SECRET` et `KOMODO_UAT_WEBHOOK_SECRET` (valeurs de `ROLES_WEBHOOK_SECRET` et `ROLES_UAT_WEBHOOK_SECRET` dans Komodo). Sans eux, l'appel est sauté avec un avertissement.
 
 Auth : chaque workflow utilise `${{ secrets.GITHUB_TOKEN }}` avec `permissions: packages: write`. Aucun PAT manuel requis pour la publication CI.
 

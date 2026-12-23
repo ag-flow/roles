@@ -1,17 +1,23 @@
-// Action Komodo `deploy-dev` : prépare la stack de n'importe quel projet.
+// Action Komodo `deploy-dev` : prépare la stack dev de n'importe quel projet.
 //
 // S'installe UNE fois dans Komodo (Actions > New), puis sert à tous les projets.
 // Arguments : { repo: "org/projet", ref: "dev", path: "deploy/komodo/x.toml",
 //               values: { VARIABLE_FOURNIE: "..." } }
+// `server` est facultatif si le fichier en nomme un.
 // Crée les variables manquantes, puis crée ou met à jour la stack. Ne déploie pas.
 // La stack s'appelle <projet>-dev, d'après le nom du dépôt.
 // `ref` : branche ou commit où lire `path`. GitHub peut servir une branche avec
 // quelques minutes de retard, un commit jamais.
 // `komodo`, `ARGS` et `TOML` sont fournis par Komodo.
+//
+// deploy-dev.ts et deploy-uat.ts ne diffèrent que par cet en-tête : Komodo ne
+// sait pas partager du code entre deux Actions. Un test le vérifie.
 
+const ENVIRONMENT = "dev";
+// --- partie commune ---
 // Écrit ainsi car Komodo interpole aussi le texte de l'Action.
 const OPENING = "[".repeat(2);
-const { repo, ref, path, values = {} } = ARGS;
+const { repo, ref, path, server, values = {} } = ARGS;
 
 function check(name, value, pattern) {
   if (typeof value !== "string" || !pattern.test(value) || value.includes("..")) {
@@ -21,6 +27,7 @@ function check(name, value, pattern) {
 check("repo", repo, /^[\w.-]+\/[\w.-]+$/);
 check("ref", ref, /^[\w.\/-]+$/);
 check("path", path, /^[\w.\/-]+\.toml$/);
+if (server !== undefined) check("server", server, /^[\w.-]+$/);
 
 function randomBytes(size) {
   return crypto.getRandomValues(new Uint8Array(size));
@@ -54,8 +61,12 @@ const { description = "", config } = stacks[0];
 if (config.repo !== repo) throw new Error(`le fichier vise ${config.repo}, pas ${repo}`);
 
 const project = repo.split("/")[1].toLowerCase();
-const stackName = `${project}-dev`;
-const prefix = `${project.toUpperCase().replaceAll(/[^A-Z0-9]/g, "_")}_`;
+const stackName = `${project}-${ENVIRONMENT}`;
+const projectPrefix = `${project.toUpperCase().replaceAll(/[^A-Z0-9]/g, "_")}_`;
+// Dev n'a pas de suffixe : ses variables existaient avant les autres
+// environnements, et changer leur nom changerait les secrets d'une base en place.
+const prefix = ENVIRONMENT === "dev" ? projectPrefix : `${projectPrefix}${ENVIRONMENT.toUpperCase()}_`;
+if (!server && !config.server) throw new Error("argument server absent, et aucun serveur dans le fichier");
 const known = new Map((await komodo.read("ListVariables", {})).map((v) => [v.name, v.value]));
 const existing = (await komodo.read("ListStacks", {})).find((s) => s.name === stackName);
 
@@ -73,8 +84,10 @@ const environment = config.environment.split("\n").map((line) => {
   // Komodo laisse tel quel ce qu'il ne résout pas : le service démarrerait
   // avec ce texte pour mot de passe.
   if (!name) throw new Error(`référence illisible : ${line.split("=")[0].trim()}`);
-  // Le préfixe empêche un projet de lire les secrets d'un autre.
-  if (!name.startsWith(prefix)) throw new Error(`${name} : préfixe ${prefix} attendu`);
+  // Le préfixe empêche un projet, ou un environnement, de lire les secrets d'un autre.
+  if (!name.startsWith(prefix) || (ENVIRONMENT === "dev" && name.startsWith(`${prefix}UAT_`))) {
+    throw new Error(`${name} : variable d'un autre projet ou environnement (préfixe ${prefix})`);
+  }
   if (known.has(name)) {
     console.log(`variable ${name} : déjà là, gardée`);
   } else {
@@ -116,6 +129,7 @@ const full = {
   // doit pas faire passer un déploiement réussi pour un échec.
   post_deploy: { path: "", command: "docker image prune -f || true", shell_mode: true },
   ...config,
+  server: server ?? config.server,
   environment,
   // Valeur et non référence : Komodo n'interpole pas ce champ.
   webhook_secret: known.get(webhookSecret),

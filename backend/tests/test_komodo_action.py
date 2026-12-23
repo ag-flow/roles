@@ -1,4 +1,4 @@
-"""Action Komodo deploy-dev.ts, exécutée par Node face à un faux Komodo."""
+"""Actions Komodo deploy-dev.ts et deploy-uat.ts, exécutées par Node face à un faux Komodo."""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 ACTION = (ROOT / "deploy/komodo/deploy-dev.ts").read_text(encoding="utf-8")
+ACTION_UAT = (ROOT / "deploy/komodo/deploy-uat.ts").read_text(encoding="utf-8")
+STACK_UAT = tomllib.loads((ROOT / "deploy/komodo/roles-uat.toml").read_text(encoding="utf-8"))
 STACK = tomllib.loads((ROOT / "deploy/komodo/roles.toml").read_text(encoding="utf-8"))
 ARGS = {
     "repo": "ag-flow/roles",
@@ -50,6 +52,7 @@ def _run(
     variables: tuple[str, ...] = (),
     stacks: tuple[dict[str, str], ...] = (),
     known_value: str = "ancien",
+    action: str = ACTION,
 ) -> dict[str, Any]:
     payload = {
         "args": args,
@@ -58,7 +61,7 @@ def _run(
         "stacks": list(stacks),
     }
     done = subprocess.run(
-        ["node", "-e", HARNESS % ACTION],
+        ["node", "-e", HARNESS % action],
         input=json.dumps(payload),
         capture_output=True,
         text=True,
@@ -127,6 +130,7 @@ def test_log_never_shows_a_secret() -> None:
         "A = [[ROLES_A:RAND-32]]",
         "A = [[ROLES_A:HEX-4]]",
         "A = [[OSSIE_A:HEX-32]]",
+        "A = [[ROLES_UAT_A:HEX-32]]",
         "A = x[[ROLES_A:HEX-32]]y",
         "A = [[ROLES_A:HEX-32]]\nB = [[ROLES_B:INPUT]]",
     ],
@@ -145,6 +149,7 @@ def test_faulty_environment_is_refused_before_any_write(environment: str) -> Non
         {"repo": "x"},
         {"ref": ""},
         {"path": "../x.toml"},
+        {"server": "a b"},
         {"values": {"ROLES_NEXTAUTH_URL": "x$HOME"}},
     ],
 )
@@ -210,3 +215,49 @@ def test_stack_of_another_name_is_left_alone() -> None:
     result = _run(stacks=({"id": "abc", "name": "roles"},))
 
     assert result["writes"][-1][0] == "CreateStack"
+
+
+ARGS_UAT = {
+    "repo": "ag-flow/roles",
+    "ref": "main",
+    "path": "deploy/komodo/roles-uat.toml",
+    "server": "serveur-uat",
+    "values": {"ROLES_UAT_NEXTAUTH_URL": "https://uat.example.org"},
+}
+
+
+def test_both_actions_share_the_same_code() -> None:
+    marker = "// --- partie commune ---"
+
+    assert ACTION.split(marker)[1] == ACTION_UAT.split(marker)[1]
+
+
+def test_uat_creates_its_own_stack_and_variables() -> None:
+    dev_variables = tuple(_created(_run()))
+
+    result = _run(args=ARGS_UAT, toml=STACK_UAT, variables=dev_variables, action=ACTION_UAT)
+
+    assert result["error"] is None
+    created = _created(result)
+    assert len(created) == 8
+    assert all(name.startswith("ROLES_UAT_") for name in created)
+    kind, params = result["writes"][-1]
+    assert (kind, params["name"]) == ("CreateStack", "roles-uat")
+    assert params["config"]["server"] == "serveur-uat"
+    assert params["config"]["branch"] == "main"
+
+
+def test_uat_requires_a_server() -> None:
+    args = {key: value for key, value in ARGS_UAT.items() if key != "server"}
+
+    result = _run(args=args, toml=STACK_UAT, action=ACTION_UAT)
+
+    assert "server" in result["error"]
+    assert result["writes"] == []
+
+
+def test_uat_refuses_a_dev_variable() -> None:
+    result = _run(args=ARGS_UAT, toml=STACK, action=ACTION_UAT)
+
+    assert result["error"]
+    assert result["writes"] == []

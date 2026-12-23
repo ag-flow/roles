@@ -1,0 +1,41 @@
+# Stack `roles-uat` pour Komodo, nommée et livrée par l'Action `deploy-uat` (deploy-uat.ts).
+#
+# Ce dépôt est public : aucune valeur secrète ici. `[[NOM:TYPE]]` désigne une
+# variable Komodo que l'Action crée si elle manque et ne change jamais ensuite :
+#   HEX-n      n octets aléatoires, en hexadécimal
+#   BASE64-n   n octets aléatoires, en base64 url-safe
+#   INPUT      valeur non secrète, passée en argument de l'Action
+
+[[stack]]
+description = "Service de transcription"
+
+[stack.config]
+# Le serveur est un argument de l'Action.
+repo = "ag-flow/roles"
+branch = "main"
+file_paths = ["docker-compose.yml"]
+environment = """
+IMAGE_TAG = uat
+GHCR_OWNER = ag-flow
+# Différents de dev : les deux stacks peuvent partager un serveur.
+BACKEND_PORT = 8420
+FRONTEND_PORT = 3420
+AUDIO_VOLUME_HOST_DIR = /srv/roles-uat/audio
+RESULT_RETENTION_DAYS = 30
+
+# URL publique du service, sans / final
+NEXTAUTH_URL = [[ROLES_UAT_NEXTAUTH_URL:INPUT]]
+
+# Durables : la base est créée avec le premier, le second y chiffre les secrets.
+POSTGRES_PASSWORD = [[ROLES_UAT_POSTGRES_PASSWORD:HEX-24]]
+SECRET_ENCRYPTION_KEY = [[ROLES_UAT_SECRET_ENCRYPTION_KEY:BASE64-32]]
+
+MCP_AUTH_TOKEN = [[ROLES_UAT_MCP_AUTH_TOKEN:HEX-32]]
+NEXTAUTH_SECRET = [[ROLES_UAT_NEXTAUTH_SECRET:HEX-32]]
+
+LOCAL_ADMIN_ENABLED = true
+LOCAL_ADMIN_USER = admin
+# Mot de passe du compte admin, à lire dans Komodo, Settings > Variables
+LOCAL_ADMIN_PASSWORD = [[ROLES_UAT_LOCAL_ADMIN_PASSWORD:HEX-12]]
+LOCAL_ADMIN_SECRET = [[ROLES_UAT_LOCAL_ADMIN_SECRET:HEX-32]]
+"""

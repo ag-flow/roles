@@ -42,7 +42,7 @@ jobs:
           OWNER_LC="${IMAGE_OWNER,,}"
           IMAGE="${REGISTRY}/${OWNER_LC}/${{ matrix.component.name }}"
           TAGS="${IMAGE}:sha-${GITHUB_SHA:0:7}"
-          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then TAGS="${TAGS},${IMAGE}:latest"; fi
+          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then TAGS="${TAGS},${IMAGE}:latest,${IMAGE}:uat"; fi
           if [[ "${GITHUB_REF}" == "refs/heads/dev" ]]; then TAGS="${TAGS},${IMAGE}:dev"; fi
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then TAGS="${TAGS},${IMAGE}:${GITHUB_REF_NAME}"; fi
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
@@ -52,3 +52,19 @@ jobs:
           file: ${{ matrix.component.context }}/${{ matrix.component.dockerfile }}
           push: true
           tags: ${{ steps.tags.outputs.tags }}
+
+  # Après la publication de TOUTES les images : un webhook GitHub sur le push
+  # partirait avant, et Komodo redéploierait l'image précédente.
+  notify-komodo:
+    needs: build
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/notify_komodo.py
+        env:
+          KOMODO_URL: ${{ secrets.KOMODO_URL }}
+          KOMODO_DEV_WEBHOOK_SECRET: ${{ secrets.KOMODO_DEV_WEBHOOK_SECRET }}
+          KOMODO_UAT_WEBHOOK_SECRET: ${{ secrets.KOMODO_UAT_WEBHOOK_SECRET }}
