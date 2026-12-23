@@ -1,4 +1,4 @@
-"""Action Komodo livrer-stack.ts, exécutée par Node face à un faux Komodo."""
+"""Action Komodo deploy-dev.ts, exécutée par Node face à un faux Komodo."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-ACTION = (ROOT / "deploy/komodo/livrer-stack.ts").read_text(encoding="utf-8")
+ACTION = (ROOT / "deploy/komodo/deploy-dev.ts").read_text(encoding="utf-8")
 STACK = tomllib.loads((ROOT / "deploy/komodo/roles.toml").read_text(encoding="utf-8"))
 ARGS = {
     "repo": "ag-flow/roles",

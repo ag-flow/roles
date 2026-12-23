@@ -1,4 +1,4 @@
-// Action Komodo `livrer-stack` : prépare la stack de n'importe quel projet.
+// Action Komodo `deploy-dev` : prépare la stack de n'importe quel projet.
 //
 // S'installe UNE fois dans Komodo (Actions > New), puis sert à tous les projets.
 // Arguments : { repo: "org/projet", ref: "dev", path: "deploy/komodo/x.toml",
