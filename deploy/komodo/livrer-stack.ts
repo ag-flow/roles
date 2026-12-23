@@ -53,12 +53,17 @@ const { name: stackName, description = "", config } = stacks[0];
 if (config.repo !== repo) throw new Error(`le fichier vise ${config.repo}, pas ${repo}`);
 
 const prefix = `${stackName.toUpperCase().replaceAll(/[^A-Z0-9]/g, "_")}_`;
-const known = new Set((await komodo.read("ListVariables", {})).map((v) => v.name));
+const known = new Map((await komodo.read("ListVariables", {})).map((v) => [v.name, v.value]));
 const existing = (await komodo.read("ListStacks", {})).find((s) => s.name === stackName);
 
 // Tout est résolu avant la première écriture : une consigne fautive ne laisse
 // pas Komodo à moitié préparé.
 const missing = [];
+function addMissing(name, kind) {
+  const value = resolveValue(name, kind);
+  missing.push({ name, kind, value });
+  known.set(name, value);
+}
 const environment = config.environment.split("\n").map((line) => {
   if (line.trim().startsWith("#") || !line.includes(OPENING)) return line;
   const [, key, name, kind] = line.match(/^\s*(\w+)\s*=\s*\[\[(\w+):([A-Z0-9-]+)\]\]\s*$/) ?? [];
@@ -70,13 +75,18 @@ const environment = config.environment.split("\n").map((line) => {
   if (known.has(name)) {
     console.log(`variable ${name} : déjà là, gardée`);
   } else {
-    missing.push({ name, kind, value: resolveValue(name, kind) });
-    known.add(name);
+    addMissing(name, kind);
   }
   // La référence, pas la valeur : la configuration de la stack resterait sinon
   // lisible avec le secret en clair.
   return `${key} = ${OPENING}${name}]]`;
 }).join("\n");
+
+// Une fausse signature suffirait à redéployer : le secret du webhook n'est donc
+// jamais laissé vide ni choisi à la main.
+const webhookSecret = `${prefix}WEBHOOK_SECRET`;
+if (!known.has(webhookSecret)) addMissing(webhookSecret, "HEX-32");
+if (!known.get(webhookSecret)) throw new Error(`${webhookSecret} : variable vide, à supprimer`);
 
 for (const { name, kind, value } of missing) {
   await komodo.write("CreateVariable", {
@@ -88,8 +98,25 @@ for (const { name, kind, value } of missing) {
   console.log(`variable ${name} : créée`);
 }
 
-// Remis à vide : ces modes, réglés à la main, passeraient avant le dépôt.
-const full = { linked_repo: "", files_on_host: false, file_contents: "", ...config, environment };
+const full = {
+  // Remis à vide : ces modes, réglés à la main, passeraient avant le dépôt.
+  linked_repo: "",
+  files_on_host: false,
+  file_contents: "",
+  // Réglages par défaut de tout projet ; son TOML peut les changer.
+  poll_for_updates: true,
+  auto_update: true,
+  webhook_enabled: true,
+  webhook_force_deploy: true,
+  // Seulement les images sans tag et inutilisées : jamais `-a`, qui effacerait
+  // aussi celles des autres stacks du serveur. `|| true` : un nettoyage raté ne
+  // doit pas faire passer un déploiement réussi pour un échec.
+  post_deploy: { path: "", command: "docker image prune -f || true", shell_mode: true },
+  ...config,
+  environment,
+  // Valeur et non référence : Komodo n'interpole pas ce champ.
+  webhook_secret: known.get(webhookSecret),
+};
 if (existing) {
   await komodo.write("UpdateStack", { id: existing.id, config: full });
 } else {

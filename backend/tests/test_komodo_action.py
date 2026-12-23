@@ -49,11 +49,12 @@ def _run(
     toml: dict[str, Any] = STACK,
     variables: tuple[str, ...] = (),
     stacks: tuple[dict[str, str], ...] = (),
+    known_value: str = "ancien",
 ) -> dict[str, Any]:
     payload = {
         "args": args,
         "toml": toml,
-        "variables": [{"name": name} for name in variables],
+        "variables": [{"name": name, "value": known_value} for name in variables],
         "stacks": list(stacks),
     }
     done = subprocess.run(
@@ -80,7 +81,7 @@ def test_first_delivery_creates_variables_then_the_stack() -> None:
 
     assert result["error"] is None
     created = _created(result)
-    assert len(created) == 7
+    assert len(created) == 8
     assert len(created["ROLES_POSTGRES_PASSWORD"]["value"]) == 48
     key = created["ROLES_SECRET_ENCRYPTION_KEY"]["value"]
     assert len(base64.urlsafe_b64decode(key)) == 32
@@ -163,4 +164,42 @@ def test_variable_used_twice_is_created_once() -> None:
     result = _run(toml=_with_environment(twice))
 
     assert result["error"] is None
-    assert [kind for kind, _ in result["writes"]] == ["CreateVariable", "CreateStack"]
+    assert [kind for kind, _ in result["writes"]] == [
+        "CreateVariable",
+        "CreateVariable",
+        "CreateStack",
+    ]
+
+
+def test_default_settings_apply_to_every_project() -> None:
+    result = _run()
+
+    config = result["writes"][-1][1]["config"]
+    for name in ("poll_for_updates", "auto_update", "webhook_enabled", "webhook_force_deploy"):
+        assert config[name] is True
+    assert config["post_deploy"]["command"] == "docker image prune -f || true"
+    secret = _created(result)["ROLES_WEBHOOK_SECRET"]
+    assert secret["is_secret"] is True
+    assert config["webhook_secret"] == secret["value"]
+
+
+def test_project_can_override_a_default_setting() -> None:
+    config = {**STACK["stack"][0]["config"], "auto_update": False}
+
+    result = _run(toml={"stack": [{"name": "roles", "config": config}]})
+
+    assert result["writes"][-1][1]["config"]["auto_update"] is False
+
+
+def test_existing_webhook_secret_is_reused() -> None:
+    result = _run(variables=("ROLES_WEBHOOK_SECRET",))
+
+    assert "ROLES_WEBHOOK_SECRET" not in _created(result)
+    assert result["writes"][-1][1]["config"]["webhook_secret"] == "ancien"
+
+
+def test_empty_webhook_secret_is_refused() -> None:
+    result = _run(variables=("ROLES_WEBHOOK_SECRET",), known_value="")
+
+    assert "ROLES_WEBHOOK_SECRET" in result["error"]
+    assert result["writes"] == []
