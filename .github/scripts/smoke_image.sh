@@ -36,6 +36,10 @@ case "$service" in
     compose up -d --no-deps frontend
     curl -fsSL -o /dev/null --retry 20 --retry-delay 2 --retry-all-errors http://localhost:3000/login
     ;;
+  downloader)
+    # `--wait` attend /health, donc un volume audio accessible en écriture.
+    compose up -d --no-deps --wait --wait-timeout 60 downloader
+    ;;
   *)
     echo "service inconnu : $service" >&2
     exit 2

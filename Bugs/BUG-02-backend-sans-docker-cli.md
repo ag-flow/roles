@@ -1,5 +1,7 @@
 # BUG-02 — Backend conteneurisé sans CLI docker ni socket : aucun scraper/worker ne démarre
 
+> 🟠 Réglé le 2026-12-23 pour les téléchargements (service permanent, sans Docker). Reste ouvert pour les workers de transcription.
+
 - **Zone** : infra / déploiement
 - **Fichier(s)** : `docker-compose-dev.yml` (service `backend`, aucun volume `/var/run/docker.sock`) ; `backend/Dockerfile:10-12` (installe seulement curl/ca-certificates/ffmpeg) ; recoupé avec `backend/src/role_builder/services/docker_runner.py:40` (`["docker","run","--rm","-i",…]`) et `worker_manager.py:116` (`docker run -d`)
 - **Sévérité** : critique

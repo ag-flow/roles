@@ -1,12 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
-import useSWR from 'swr';
+import { ApiError } from '@/lib/api/client';
 import { createCredential } from '@/lib/api/credentials';
-import { listSecrets, SECRET_TYPE_LABELS } from '@/lib/api/secrets';
+import { createSecret, deleteSecret, SECRET_TYPE_LABELS } from '@/lib/api/secrets';
 import type { SecretType } from '@/lib/api/secrets';
 import type { CredentialPlatform } from '@/lib/types';
+import { CookiesFileInput } from './CookiesFileInput';
+import { CookiesGuide } from './CookiesGuide';
 
 interface Props {
   platform: CredentialPlatform;
@@ -20,33 +21,46 @@ const LABELS: Record<CredentialPlatform, string> = {
   tiktok: 'TikTok',
 };
 
-export function AddAccountModal({ platform, onClose, onSaved }: Props) {
-  const cookiesType = `${platform}-cookies` as SecretType;
-  const { data: secrets, isLoading } = useSWR(['secrets'], () => listSecrets());
+function describeError(e: unknown): string {
+  if (!(e instanceof ApiError)) return String(e);
+  try {
+    return `Refusé : ${(JSON.parse(e.body) as { detail: string }).detail}`;
+  } catch {
+    return `Refusé (${e.status})`;
+  }
+}
 
+export function AddAccountModal({ platform, onClose, onSaved }: Props) {
   const [label, setLabel] = useState('');
-  const [secretId, setSecretId] = useState('');
+  const [cookiesB64, setCookiesB64] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const cookiesSecrets = (secrets ?? []).filter((s) => s.secret_type === cookiesType);
-  const effectiveSecretId = secretId !== '' ? secretId : cookiesSecrets[0]?.id ?? '';
+  const createAccount = async () => {
+    const cookiesType = `${platform}-cookies` as SecretType;
+    const name = label.trim();
+    const secret = await createSecret({
+      secret_type: cookiesType,
+      label: name !== '' ? name : SECRET_TYPE_LABELS[cookiesType],
+      value: cookiesB64,
+    });
+    try {
+      await createCredential({ secret_id: secret.id, label: name !== '' ? name : null });
+    } catch (e) {
+      // Cookies refusés : sans ce retrait, chaque essai laisserait un secret inutile.
+      await deleteSecret(secret.id);
+      throw e;
+    }
+  };
 
   const handleSubmit = async () => {
-    if (!effectiveSecretId) {
-      setError('Sélectionne un secret de cookies');
-      return;
-    }
     setSubmitting(true);
     setError(null);
     try {
-      await createCredential({
-        secret_id: effectiveSecretId,
-        label: label.trim() !== '' ? label.trim() : null,
-      });
+      await createAccount();
       await onSaved();
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
     } finally {
       setSubmitting(false);
     }
@@ -77,6 +91,9 @@ export function AddAccountModal({ platform, onClose, onSaved }: Props) {
         <h2 style={{ margin: '0 0 1rem', fontSize: '1.125rem', fontWeight: 600 }}>
           Ajouter un compte {LABELS[platform]}
         </h2>
+        <p style={{ margin: '0 0 1rem', fontSize: '0.875rem', color: '#4b5563' }}>
+          Facultatif : un compte ne sert qu&apos;aux vidéos qui demandent d&apos;être connecté.
+        </p>
 
         <label style={{ display: 'block', marginBottom: 12 }}>
           <span
@@ -100,48 +117,15 @@ export function AddAccountModal({ platform, onClose, onSaved }: Props) {
           />
         </label>
 
-        {isLoading ? (
-          <p style={{ color: '#6b7280', fontSize: '0.875rem' }}>Chargement des secrets…</p>
-        ) : cookiesSecrets.length === 0 ? (
-          <div
-            style={{
-              border: '1px solid #fde68a',
-              background: '#fef3c7',
-              padding: 16,
-              borderRadius: 4,
-              fontSize: '0.875rem',
-            }}
-          >
-            <strong>Aucun secret « {SECRET_TYPE_LABELS[cookiesType]} ».</strong> Déposez
-            d&apos;abord votre fichier cookies.txt dans l&apos;onglet{' '}
-            <Link href="/my-stack/secrets" style={{ color: '#2563eb' }}>Secrets</Link>.
-          </div>
-        ) : (
-          <label style={{ display: 'block', marginBottom: 4 }}>
-            <span
-              style={{ display: 'block', marginBottom: 4, fontSize: '0.875rem', fontWeight: 500 }}
-            >
-              Secret (cookies)
-            </span>
-            <select
-              value={effectiveSecretId}
-              onChange={(e) => setSecretId(e.target.value)}
-              style={{
-                width: '100%',
-                border: '1px solid #d1d5db',
-                borderRadius: 4,
-                padding: '0.5rem 0.75rem',
-                fontSize: '0.875rem',
-              }}
-            >
-              {cookiesSecrets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label} ({SECRET_TYPE_LABELS[s.secret_type]})
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        <CookiesFileInput
+          loaded={cookiesB64 !== ''}
+          onLoaded={(base64) => {
+            setCookiesB64(base64);
+            setError(null);
+          }}
+          onError={setError}
+        />
+        <CookiesGuide platform={platform} />
 
         {error !== null && (
           <p style={{ marginTop: 12, fontSize: '0.875rem', color: '#dc2626' }}>{error}</p>
@@ -165,15 +149,15 @@ export function AddAccountModal({ platform, onClose, onSaved }: Props) {
           <button
             type="button"
             onClick={() => void handleSubmit()}
-            disabled={submitting || effectiveSecretId === ''}
+            disabled={submitting || cookiesB64 === ''}
             style={{
               padding: '0.5rem 1rem',
               fontSize: '0.875rem',
               borderRadius: 4,
               border: 'none',
-              backgroundColor: submitting || effectiveSecretId === '' ? '#93c5fd' : '#2563eb',
+              backgroundColor: submitting || cookiesB64 === '' ? '#93c5fd' : '#2563eb',
               color: '#fff',
-              cursor: submitting || effectiveSecretId === '' ? 'not-allowed' : 'pointer',
+              cursor: submitting || cookiesB64 === '' ? 'not-allowed' : 'pointer',
             }}
           >
             {submitting ? 'Ajout…' : 'Ajouter'}

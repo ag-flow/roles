@@ -119,6 +119,11 @@ est signalé par `dev-deploy.sh`, jamais supprimé.
 
 ### 11. Hébergement : VM dédiée, Docker du host en SSH
 
+> **Amendé le 2026-12-23 (décision de l'utilisateur) : ne vaut plus pour les téléchargements.**
+> Ils passent par un service permanent de la stack (`docker/downloader`, spec 03) : ni Docker à
+> piloter, ni clé SSH. Les décisions 11 et 12 ne concernent plus que les workers de transcription,
+> dont le lancement reste à revoir.
+
 Le service tourne sur une **VM dédiée** du projet devpod et lance les conteneurs sur le **Docker
 du host** de cette VM.
 

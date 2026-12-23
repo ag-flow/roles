@@ -1,5 +1,7 @@
 # BUG-51 — `NEXT_PUBLIC_API_URL` inliné au build : WS/API pointent sur localhost:8000 du client
 
+> 🟠 Le 2026-12-23 : sans adresse configurée au build, la page n'ouvre plus de connexion vers `localhost`. Le temps réel reste indisponible en ligne, aucun écran ne l'utilise.
+
 - **Zone** : frontend (en sursis) / build & runtime
 - **Fichier(s)** : `frontend/Dockerfile` (aucun `ARG NEXT_PUBLIC_API_URL`, seul `BACKEND_INTERNAL_URL` est passé) ; `docker-compose-dev.yml:89` ; `frontend/src/components/WebSocketProvider.tsx:8-9` ; `frontend/src/lib/api/client.ts:57`
 - **Sévérité** : majeure

@@ -58,7 +58,6 @@ services:
       WORKER_AUTO_STOP_THRESHOLD_S: ${WORKER_AUTO_STOP_THRESHOLD_S:-300}
       WORKER_AUTO_STOP_PERIOD_S: ${WORKER_AUTO_STOP_PERIOD_S:-60}
       GHCR_OWNER: ${GHCR_OWNER:-ag-flow}
-      SCRAPER_IMAGE_TAG: ${SCRAPER_IMAGE_TAG:-latest}
       WORKER_IMAGE_TAG: ${WORKER_IMAGE_TAG:-latest}
       # Connexion : Keycloak et/ou comptes locaux
       KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-}
@@ -77,6 +76,24 @@ services:
       - ${AUDIO_VOLUME_HOST_DIR:?à poser dans le .env}:${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
     ports:
       - "${BACKEND_PORT:-8000}:8000"
+    networks: [default, downloads]
+
+  # Télécharge l'audio des vidéos. Ne reçoit aucun secret d'infrastructure et ne
+  # voit ni la base ni le frontend : c'est le seul service qui traite des
+  # contenus venus d'Internet.
+  downloader:
+    image: ghcr.io/${GHCR_OWNER:-ag-flow}/downloader-roles:${IMAGE_TAG:?à poser dans le .env}
+    restart: unless-stopped
+    init: true
+    environment:
+      AUDIO_VOLUME_DIR: ${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
+    cap_drop: [ALL]
+    # Écrire dans le dossier audio du serveur, quel qu'en soit le propriétaire.
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ${AUDIO_VOLUME_HOST_DIR:?à poser dans le .env}:${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
+    networks: [downloads]
 
   frontend:
     image: ghcr.io/${GHCR_OWNER:-ag-flow}/frontend-roles:${IMAGE_TAG:?à poser dans le .env}
@@ -98,3 +115,6 @@ services:
 
 volumes:
   postgres_data:
+
+networks:
+  downloads:

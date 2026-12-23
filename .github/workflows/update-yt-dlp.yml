@@ -1,0 +1,50 @@
+# Chaque semaine : dernière version de yt-dlp, essai réel sur les trois
+# plateformes, puis publication si tout passe. Sinon rien ne change et GitHub
+# prévient par mail de l'échec du workflow.
+name: update-yt-dlp
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: update-yt-dlp
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: docker/downloader
+    steps:
+      # GitHub ne lit les horaires que sur main ; le travail, lui, se fait sur dev.
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+      - uses: astral-sh/setup-uv@v3
+        with:
+          version: "0.10.9"
+      - run: uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs --upgrade-package deno
+      - run: uv sync --locked --extra dev && uv run pytest -q
+      - run: docker build -t downloader-roles:check .
+      # Même sans nouvelle version : c'est aussi la surveillance des plateformes.
+      - run: docker run --rm downloader-roles:check python -m downloader.check
+      - name: Publier la nouvelle version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- uv.lock; then echo "yt-dlp déjà à jour"; exit 0; fi
+          version=$(uv run python -c "from importlib.metadata import version; print(version('yt-dlp'))")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(deps): passer yt-dlp en ${version}" -- uv.lock
+          git push origin dev
+          # Un push fait par un workflow n'en déclenche aucun autre : on lance
+          # nous-mêmes la construction des images.
+          gh workflow run build-app.yml --ref dev

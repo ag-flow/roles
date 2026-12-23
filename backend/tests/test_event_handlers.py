@@ -265,10 +265,23 @@ async def test_handle_unknown_and_internal_events_are_noop_safe(
     for ev in (
         {"type": "_invalid_line", "raw": "garbage"},
         {"type": "_exit", "returncode": 0},
-        {"type": "error", "message": "boom"},
+        {"type": "error", "error": "boom"},
         {"type": "wat"},
     ):
         await event_handlers.handle_scraper_event(ev, job, pool=pool)
     assert calls["insert_items"] == []
     assert calls["update_source_status"] == []
     assert calls["update_item_status"] == []
+
+
+async def test_error_event_logs_its_reason(patched: Any, job: dict[str, Any]) -> None:
+    from structlog.testing import capture_logs
+
+    from role_builder.services import event_handlers
+
+    with capture_logs() as logs:
+        await event_handlers.handle_scraper_event(
+            {"type": "error", "error": "boom"}, job, pool=object()
+        )
+
+    assert logs[0]["error"] == "boom"

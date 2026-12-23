@@ -29,6 +29,7 @@ jobs:
           # exécution automatique au startup, cf. role_builder.migrations).
           - { name: "backend-roles", service: "backend", context: ".", dockerfile: "backend/Dockerfile" }
           - { name: "frontend-roles", service: "frontend", context: "frontend", dockerfile: "Dockerfile" }
+          - { name: "downloader-roles", service: "downloader", context: "docker/downloader", dockerfile: "Dockerfile" }
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

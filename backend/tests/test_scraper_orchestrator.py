@@ -9,25 +9,15 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _default_audio_volume_host_dir(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ces tests exercent process_one_job au-delà du garde-fou host_dir (hors
-    sujet ici, défaut "" sinon) : leur poser une valeur évite de le dupliquer
-    partout. Refus couvert à part, dans test_scraper_orchestrator_audio_volume.py."""
-    from role_builder.config import settings as _settings
+def _disk_guard_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La garde disque a ses propres tests (services/test_audio_sweeper.py) ;
+    laissée active, elle ferait dépendre ceux-ci du disque de la machine."""
+    from role_builder.services import scraper_orchestrator
 
-    monkeypatch.setattr(_settings, "audio_volume_host_dir", "/srv/audio-host", raising=False)
-    monkeypatch.setattr(_settings, "audio_volume_dir", ".", raising=False)  # tâche 6
-    # `audio_volume_dir="."` fait mesurer à `shutil.disk_usage` le disque RÉEL
-    # de la machine de test ; avec le défaut `audio_min_free_gb=5`, ces tests
-    # échoueraient dès que ce disque passe sous 5 Go libres — pour une raison
-    # étrangère à leur sujet (ils exercent le pipeline, pas la garde). Hypothèse
-    # explicite : la machine de dev est partagée entre plusieurs projets et son
-    # disque est à 86 % (16 Go libres sur 109, mesuré le 2026-10-10), donc la
-    # marge est réelle mais pas infinie. Seuil à 0 ⇒ garde toujours franchie.
-    # La garde elle-même garde toute sa valeur et est couverte à part, dans
-    # tests/services/test_audio_sweeper.py (refus sous le seuil, et refus quand
-    # le répertoire est injoignable) : ne pas y reporter ce monkeypatch.
-    monkeypatch.setattr(_settings, "audio_min_free_gb", 0, raising=False)
+    async def fake_guard() -> None:
+        return None
+
+    monkeypatch.setattr(scraper_orchestrator, "check_disk_guard", fake_guard)
 
 
 @pytest.fixture()
@@ -38,12 +28,13 @@ def calls() -> dict[str, list[Any]]:
         "mark_failed": [],
         "get_source": [],
         "handle_event": [],
+        "update_item": [],
     }
 
 
 @pytest.fixture()
 def patched(monkeypatch: pytest.MonkeyPatch, calls: dict[str, list[Any]]) -> Any:
-    """Patch out db_helpers + docker_runner + handle_scraper_event."""
+    """Patch out db_helpers + downloader_client + handle_scraper_event."""
     from role_builder.db_helpers import scraping_jobs as sj
     from role_builder.db_helpers import sources as sm
     from role_builder.services import event_handlers, scraper_orchestrator
@@ -65,9 +56,23 @@ def patched(monkeypatch: pytest.MonkeyPatch, calls: dict[str, list[Any]]) -> Any
             "url": "https://www.youtube.com/@example",
         }
 
+    async def fake_build_request(job: Any, source: Any, **kw: Any) -> dict[str, Any]:
+        return {"task_id": str(job["id"]), "url": source["url"]}
+
+    async def fake_get_item(item_id: Any, **kw: Any) -> dict[str, Any]:
+        return {"id": item_id, "platform_item_id": "v1"}
+
+    async def fake_update_item(*args: Any, **kw: Any) -> None:
+        calls["update_item"].append((*args, kw["error"]))
+
     async def fake_handle_event(event: dict[str, Any], job: dict[str, Any], **kw: Any) -> None:
         calls["handle_event"].append((event, job))
 
+    monkeypatch.setattr(scraper_orchestrator, "build_request", fake_build_request)
+    monkeypatch.setattr(scraper_orchestrator.source_items, "get_by_id", fake_get_item)
+    monkeypatch.setattr(
+        scraper_orchestrator.source_items, "update_source_item_status", fake_update_item
+    )
     monkeypatch.setattr(sj, "mark_job_processing", fake_mark_processing)
     monkeypatch.setattr(sj, "mark_job_done", fake_mark_done)
     monkeypatch.setattr(sj, "mark_job_failed", fake_mark_failed)
@@ -80,10 +85,8 @@ def patched(monkeypatch: pytest.MonkeyPatch, calls: dict[str, list[Any]]) -> Any
 def _make_runner(events: list[dict[str, Any]]) -> Any:
     """Return an async generator factory yielding the given events."""
 
-    async def runner(image: str, env: dict[str, str], stdin_payload: dict[str, Any], **kw: Any):
-        runner.last_image = image  # type: ignore[attr-defined]
-        runner.last_env = env  # type: ignore[attr-defined]
-        runner.last_payload = stdin_payload  # type: ignore[attr-defined]
+    async def runner(payload: dict[str, Any]) -> Any:
+        runner.last_payload = payload  # type: ignore[attr-defined]
         for ev in events:
             yield ev
 
@@ -104,7 +107,7 @@ async def test_process_one_job_discover_runs_runner_and_marks_done(
             {"type": "_exit", "returncode": 0},
         ]
     )
-    monkeypatch.setattr(scraper_orchestrator, "run_container", runner)
+    monkeypatch.setattr(scraper_orchestrator, "run_task", runner)
 
     job_id = uuid4()
     source_id = uuid4()
@@ -134,14 +137,10 @@ async def test_process_one_job_discover_runs_runner_and_marks_done(
     assert "discovered" in handler_event_types
     assert "complete" in handler_event_types
 
-    # Runner received correct image and stdin payload
-    assert runner.last_image == "agflow-scraper-youtube:latest"  # type: ignore[attr-defined]
-    payload = runner.last_payload  # type: ignore[attr-defined]
-    assert payload["command"] == "discover"
-    assert payload["url"] == "https://www.youtube.com/@example"
-    assert payload["task_id"] == str(job_id)
-    assert payload["output"]["dir"]
-    assert "type" not in payload["output"]
+    assert runner.last_payload == {  # type: ignore[attr-defined]
+        "task_id": str(job_id),
+        "url": "https://www.youtube.com/@example",
+    }
 
 
 async def test_process_one_job_marks_failed_on_nonzero_returncode(
@@ -156,7 +155,7 @@ async def test_process_one_job_marks_failed_on_nonzero_returncode(
             {"type": "_exit", "returncode": 2},
         ]
     )
-    monkeypatch.setattr(scraper_orchestrator, "run_container", runner)
+    monkeypatch.setattr(scraper_orchestrator, "run_task", runner)
 
     job_id = uuid4()
     job = {
@@ -177,128 +176,54 @@ async def test_process_one_job_marks_failed_on_nonzero_returncode(
     assert "2" in error_msg
 
 
-async def test_process_one_job_includes_cookies_in_env_when_set(
+async def test_failed_download_marks_the_video_with_its_reason(
     patched: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """If cookies are set for the platform, they are passed in env to the runner."""
-    from role_builder.config import settings as _settings
     from role_builder.services import scraper_orchestrator
 
-    monkeypatch.setattr(_settings, "youtube_cookies_b64", "b64-cookies", raising=False)
+    runner = _make_runner(
+        [
+            {"type": "item_failed", "item_id": "v1", "error": "vidéo privée"},
+            {"type": "_exit", "returncode": 3},
+        ]
+    )
+    monkeypatch.setattr(scraper_orchestrator, "run_task", runner)
+    job = _download_job()
 
-    runner = _make_runner([{"type": "_exit", "returncode": 0}])
-    monkeypatch.setattr(scraper_orchestrator, "run_container", runner)
+    await scraper_orchestrator.ScraperOrchestrator(pool=object()).process_one_job(job)
 
-    job = {
+    assert patched["mark_failed"] == [(job["id"], "vidéo privée")]
+    assert patched["update_item"] == [(job["source_id"], "v1", "failed", "vidéo privée")]
+
+
+async def test_unreachable_downloader_does_not_leave_the_video_pending(
+    patched: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Restée `pending_download`, elle ne serait ni reprise ni relançable."""
+    from role_builder.services import scraper_orchestrator
+    from role_builder.services.downloader_client import DownloaderError
+
+    async def broken(_payload: dict[str, Any]) -> Any:
+        raise DownloaderError("téléchargeur injoignable")
+        yield
+
+    monkeypatch.setattr(scraper_orchestrator, "run_task", broken)
+    job = _download_job()
+
+    await scraper_orchestrator.ScraperOrchestrator(pool=object()).process_one_job(job)
+
+    assert patched["mark_failed"] == [(job["id"], "téléchargeur injoignable")]
+    assert patched["update_item"] == [
+        (job["source_id"], "v1", "failed", "téléchargeur injoignable")
+    ]
+
+
+def _download_job() -> dict[str, Any]:
+    return {
         "id": uuid4(),
         "source_id": uuid4(),
-        "source_item_id": None,
+        "source_item_id": uuid4(),
         "tenant_id": uuid4(),
         "command": "download",
         "credentials_id": None,
     }
-    orch = scraper_orchestrator.ScraperOrchestrator(pool=object(), worker_id="w-1")
-    await orch.process_one_job(job)
-
-    env = runner.last_env  # type: ignore[attr-defined]
-    assert env.get("YOUTUBE_COOKIES_B64") == "b64-cookies"
-    # Rien d'autre que la journalisation et les cookies : tout secret de plus
-    # serait exposé dans un conteneur qui n'en a pas l'usage.
-    assert set(env) == {"LOG_LEVEL", "YOUTUBE_COOKIES_B64"}
-
-
-def test_build_payload_prefix_is_tenant_scoped() -> None:
-    """Préfixe scopé tenant/v2/source (role_project retiré, migration 0011)."""
-    from role_builder.services.scraper_orchestrator import ScraperOrchestrator
-
-    orch = ScraperOrchestrator(pool=object())
-    source_id = uuid4()
-    tenant_id = uuid4()
-    job = {"id": uuid4(), "tenant_id": tenant_id, "command": "discover"}
-    source = {"id": source_id, "url": "https://x"}
-
-    payload = orch._build_payload(job, source)
-
-    assert "None" not in payload["output"]["prefix"]
-    assert payload["output"]["prefix"] == f"{tenant_id}/v2/{source_id}/"
-
-
-def test_build_payload_output_has_dir_and_no_type() -> None:
-    """output = {dir, prefix} : pas de 'type' (le contrat scraper l'a retiré)."""
-    from role_builder.services.scraper_orchestrator import ScraperOrchestrator
-
-    orch = ScraperOrchestrator(pool=object())
-    job = {"id": uuid4(), "tenant_id": uuid4(), "command": "download"}
-    source = {"id": uuid4(), "url": "https://x"}
-
-    payload = orch._build_payload(job, source)
-
-    assert payload["output"]["dir"]
-    assert "type" not in payload["output"]
-    assert "format" not in payload["output"]
-
-
-def test_build_payload_output_carries_no_credentials() -> None:
-    """Le scraper écrit sur un volume monté : aucun identifiant n'a à y figurer."""
-    from role_builder.services.scraper_orchestrator import ScraperOrchestrator
-
-    orch = ScraperOrchestrator(pool=object())
-    job = {"id": uuid4(), "tenant_id": uuid4(), "command": "download"}
-    source = {"id": uuid4(), "url": "https://x"}
-
-    payload = orch._build_payload(job, source)
-
-    assert "access_key" not in payload["output"]
-    assert "secret_key" not in payload["output"]
-    assert "endpoint" not in payload["output"]
-    assert "bucket" not in payload["output"]
-
-
-async def test_process_one_job_resolves_credential_cookies(
-    patched: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Source liée à un credential : cookies résolus via son secret, pas le .env."""
-    from role_builder.config import settings as _settings
-    from role_builder.db_helpers import sources as sm
-    from role_builder.services import scraper_orchestrator
-
-    monkeypatch.setattr(_settings, "youtube_cookies_b64", "b64-global", raising=False)
-
-    cred_id, cred_user_id, secret_id = uuid4(), uuid4(), uuid4()
-
-    async def fake_get_source(source_id: Any, **kw: Any) -> dict[str, Any]:
-        return {
-            "id": source_id,
-            "platform": "youtube",
-            "url": "https://www.youtube.com/@example",
-            "credentials_id": cred_id,
-        }
-
-    async def fake_get_credential_by_id(c_id: Any, *, pool: Any) -> dict[str, Any]:
-        assert c_id == cred_id
-        return {"id": cred_id, "user_id": cred_user_id, "secret_id": secret_id}
-
-    class _StubStore:
-        async def read_secret_by_id(self, *, secret_id: Any, user_id: Any, pool: Any) -> str:
-            return "b64-user-cookies"
-
-    monkeypatch.setattr(sm, "get_source", fake_get_source)
-    monkeypatch.setattr(scraper_orchestrator, "get_credential_by_id", fake_get_credential_by_id)
-    monkeypatch.setattr(scraper_orchestrator, "_get_secret_store", lambda: _StubStore())
-
-    runner = _make_runner([{"type": "_exit", "returncode": 0}])
-    monkeypatch.setattr(scraper_orchestrator, "run_container", runner)
-
-    job = {
-        "id": uuid4(),
-        "source_id": uuid4(),
-        "source_item_id": None,
-        "tenant_id": uuid4(),
-        "command": "download",
-        "credentials_id": cred_id,
-    }
-    orch = scraper_orchestrator.ScraperOrchestrator(pool=object(), worker_id="w-1")
-    await orch.process_one_job(job)
-
-    env = runner.last_env  # type: ignore[attr-defined]
-    assert env.get("YOUTUBE_COOKIES_B64") == "b64-user-cookies"

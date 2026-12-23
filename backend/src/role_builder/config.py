@@ -32,27 +32,23 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
 
-    # Sprint 2 — Scrapers
+    # Téléchargements
+    # Nom du service dans le compose. Aucun secret ne l'accompagne : il n'est
+    # joignable que depuis le réseau qu'il partage avec le backend.
+    downloader_url: str = "http://downloader:8000"
     youtube_cookies_b64: str = ""
     instagram_cookies_b64: str = ""
     tiktok_cookies_b64: str = ""
     max_concurrent_scrapers: int = 5
-    scraper_image_tag: str = "latest"
     disable_orchestrator: bool = False
     disable_ws_relay: bool = False
 
-    # V3 — relais audio par volume local (cf. docs/specs/03-scrapers.md). Chemin DANS le conteneur scraper, monté
-    # depuis le host par le compose/portail devpod (hors scope backend).
-    # Défaut aligné sur le contrat documenté : permet au backend de démarrer
-    # sans toucher .env tant que l'infra n'a pas posé sa propre valeur — pas
-    # de valeur sans défaut ici, sinon tout Settings() existant casse.
+    # Volume audio, partagé entre le téléchargeur qui l'écrit, le backend qui le
+    # balaie et les workers qui le lisent. Chemin DANS les conteneurs.
     audio_volume_dir: str = "/mnt/corpus-audio"
-    # Chemin CÔTÉ HOST du même volume (l'autre face du bind mount `-v
-    # host:conteneur`) : distinct de audio_volume_dir, qui est le chemin DANS
-    # le conteneur scraper. Vide par défaut, volontairement : orchestrator.py
-    # refuse tout job tant qu'il n'est pas posé (fail closed, cf. commentaire
-    # au point d'application), plutôt que de lancer un scraper dont l'écriture
-    # audio serait perdue avec son système de fichiers éphémère.
+    # Le même volume, côté host : le backend monte les workers dessus. Vide par
+    # défaut, volontairement : worker_manager refuse alors de démarrer un worker,
+    # qui ne verrait aucun audio.
     audio_volume_host_dir: str = ""
     # Balayeur d'orphelins (tâche 6, cf. services/audio_sweeper.py) : un
     # répertoire monté n'a aucun cycle de vie propre, ce paramètre
@@ -64,8 +60,7 @@ class Settings(BaseSettings):
     audio_orphan_retention_h: int = 48
     # Garde disque (tâche 6) : en dessous de ce seuil de Go libres sur
     # audio_volume_dir, l'orchestrateur refuse tout nouveau job plutôt que de
-    # remplir le disque en silence — même discipline fail closed que
-    # audio_volume_host_dir vide (BUG-01).
+    # remplir le disque en silence.
     audio_min_free_gb: int = 5
     # Période du job périodique de balayage (scheduler.py). Paramétré comme
     # worker_auto_stop_period_s plutôt que codé en dur : une période

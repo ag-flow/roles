@@ -17,7 +17,6 @@ import asyncpg
 from role_builder.db_helpers import credentials as credentials_helper
 from role_builder.db_helpers import scraping_jobs as scraping_jobs_helper
 from role_builder.db_helpers import sources as sources_helper
-from role_builder.services.acquisition.errors import AcquisitionError
 from role_builder.services.acquisition.filters import resolve_item_filters
 from role_builder.services.acquisition.platform_detection import deduce_platform, infer_source_type
 from role_builder.services.acquisition.request_creation import insert_request_with_retry
@@ -39,7 +38,7 @@ async def submit_acquisition(
     """Soumet une acquisition. Retourne `{request_key, status, platform, url}`.
 
     Raises:
-        AcquisitionError(INVALID_URL | UNSUPPORTED_PLATFORM | NO_CREDENTIALS)
+        AcquisitionError(INVALID_URL | UNSUPPORTED_PLATFORM)
     """
     resolved_platform = deduce_platform(url, platform_hint=platform)
 
@@ -51,17 +50,15 @@ async def submit_acquisition(
     credential = await credentials_helper.get_active_credential_for_platform(
         resolved_platform, pool=pool
     )
-    if credential is None:
-        raise AcquisitionError(
-            "NO_CREDENTIALS", f"no active credential for platform {resolved_platform!r}"
-        )
+    # Sans compte, on tente en anonyme : il ne sert qu'aux vidéos restreintes.
+    credentials_id = credential["id"] if credential else None
 
     source_id = await sources_helper.insert_source(
         tenant_id=tenant_id,
         platform=resolved_platform,
         source_type=infer_source_type(resolved_platform, url),
         url=url,
-        credentials_id=credential["id"],
+        credentials_id=credentials_id,
         pool=pool,
     )
 
@@ -84,7 +81,7 @@ async def submit_acquisition(
         source_item_id=None,
         tenant_id=tenant_id,
         command="discover",
-        credentials_id=credential["id"],
+        credentials_id=credentials_id,
         priority=0,
         pool=pool,
     )

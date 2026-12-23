@@ -21,7 +21,6 @@ def test_settings_loads_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert s.instagram_cookies_b64 == ""
     assert s.tiktok_cookies_b64 == ""
     assert s.max_concurrent_scrapers == 5
-    assert s.scraper_image_tag == "latest"
     # Sprint 3 Phase G4 defaults — transcription
     assert s.openai_api_key == ""
     assert s.deepgram_api_key == ""
@@ -48,7 +47,6 @@ def test_settings_sprint2_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("INSTAGRAM_COOKIES_B64", "ig-cookies")
     monkeypatch.setenv("TIKTOK_COOKIES_B64", "tt-cookies")
     monkeypatch.setenv("MAX_CONCURRENT_SCRAPERS", "12")
-    monkeypatch.setenv("SCRAPER_IMAGE_TAG", "sha-deadbeef")
 
     from role_builder.config import Settings
 
@@ -57,7 +55,6 @@ def test_settings_sprint2_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     assert s.instagram_cookies_b64 == "ig-cookies"
     assert s.tiktok_cookies_b64 == "tt-cookies"
     assert s.max_concurrent_scrapers == 12
-    assert s.scraper_image_tag == "sha-deadbeef"
 
 
 def _require_core(monkeypatch: pytest.MonkeyPatch) -> None:

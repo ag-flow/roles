@@ -1,11 +1,10 @@
-"""Orchestrator scrapers Sprint 2.
+"""Orchestrateur des téléchargements.
 
-Pull les `scraping_jobs` pending en FIFO (FOR UPDATE SKIP LOCKED), lance
-le container scraper correspondant via `docker_runner.run_container`, et
-dispatche les events NDJSON vers `event_handlers.handle_scraper_event`.
-Marque le job done|failed selon le returncode.
+Prend les `scraping_jobs` en attente dans l'ordre d'arrivée (FOR UPDATE SKIP
+LOCKED), les confie au téléchargeur (`downloader_client.run_task`) et transmet
+ses événements à `event_handlers.handle_scraper_event`.
 
-Cap simultané : `settings.max_concurrent_scrapers` via `asyncio.Semaphore`.
+Simultanéité : `settings.max_concurrent_scrapers`.
 """
 
 from __future__ import annotations
@@ -19,25 +18,14 @@ import structlog
 from role_builder.config import settings
 from role_builder.db_helpers import acquisition_requests as ar
 from role_builder.db_helpers import scraping_jobs as sj
+from role_builder.db_helpers import source_items
 from role_builder.db_helpers import sources as sm
-from role_builder.db_helpers.credentials import get_cookies_b64, get_credential_by_id
 from role_builder.services.audio_sweeper import check_disk_guard
-from role_builder.services.docker_runner import run_container
+from role_builder.services.download_request import RequestError, build_request
+from role_builder.services.downloader_client import DownloaderError, run_task
 from role_builder.services.event_handlers import handle_scraper_event
-from role_builder.services.secret_store import (
-    get_secret_store as _get_secret_store,
-)
 
 log = structlog.get_logger(__name__)
-
-# Defaults applied to the stdin payload when not overridden at the job level.
-_DEFAULT_OPTIONS = {
-    "audio_format": "mp3",
-    "audio_quality": 9,
-    "audio_args": "-ac 1 -ar 16000 -b:a 32k",
-    "sleep_interval_min": 3,
-    "sleep_interval_max": 10,
-}
 
 
 class ScraperOrchestrator:
@@ -54,20 +42,6 @@ class ScraperOrchestrator:
         source_id = job["source_id"]
 
         await sj.mark_job_processing(job_id, pool=self._pool)
-
-        # Fail closed, bruyamment : sans audio_volume_host_dir, le `-v` n'a
-        # rien à monter côté host — l'audio écrit disparaîtrait avec le
-        # conteneur éphémère, en succès silencieux (BUG-01). Ne pas traiter
-        # un host_dir vide comme un no-op.
-        if not settings.audio_volume_host_dir:
-            await self._fail_job(
-                job,
-                job_id,
-                "audio_volume_host_dir non configuré : refus de lancer le scraper, "
-                "l'audio écrit serait perdu avec le conteneur éphémère (BUG-01)",
-                "orchestrator.audio_volume_host_dir_missing",
-            )
-            return
 
         # Garde disque (tâche 6) : déléguée à audio_sweeper.py, qui porte déjà
         # les préoccupations disque de ce volume (balayage d'orphelins) —
@@ -92,31 +66,27 @@ class ScraperOrchestrator:
             )
             return
 
-        platform = source["platform"]
-        env = await self._build_env(platform, source)
-        payload = self._build_payload(job, source)
-        image = f"agflow-scraper-{platform}:{settings.scraper_image_tag}"
-        # -v doit précéder l'image dans la commande docker (cf. docker_runner.
-        # run_container, paramètre docker_args) : --network n'est PAS ajouté
-        # ici — le scraper n'appelle plus aucun service interne, le bridge
-        # par défaut lui suffit pour Internet.
-        docker_args = ["-v", f"{settings.audio_volume_host_dir}:{settings.audio_volume_dir}"]
-
         log.info(
             "orchestrator.process_start",
             job_id=str(job_id),
-            platform=platform,
+            platform=source["platform"],
             command=job["command"],
-            image=image,
         )
 
         returncode: int | None = None
+        reason: str | None = None
         try:
-            async for event in run_container(image, env, payload, docker_args=docker_args):
-                if event.get("type") == "_exit":
-                    returncode = int(event.get("returncode", -1))
+            request = await build_request(job, source, pool=self._pool)
+            async for event in run_task(request):
+                if event["type"] == "_exit":
+                    returncode = event["returncode"]
                     continue
+                if event["type"] in ("error", "item_failed"):
+                    reason = event["error"]
                 await handle_scraper_event(event, job, pool=self._pool)
+        except (DownloaderError, RequestError) as exc:
+            await self._fail_job(job, job_id, str(exc), "orchestrator.download_error")
+            return
         except Exception as exc:  # noqa: BLE001 — orchestrator must keep running
             await self._fail_job(
                 job,
@@ -133,7 +103,7 @@ class ScraperOrchestrator:
             await self._fail_job(
                 job,
                 job_id,
-                f"scraper exited with returncode {returncode}",
+                reason or f"downloader ended with returncode {returncode}",
                 "orchestrator.returncode_nonzero",
             )
 
@@ -213,16 +183,17 @@ class ScraperOrchestrator:
         if exc_info:
             log.exception(event, job_id=str(job_id), **log_fields)
         else:
-            log.error(event, job_id=str(job_id), **log_fields)
+            log.error(event, job_id=str(job_id), reason=err, **log_fields)
         await sj.mark_job_failed(job_id, err, pool=self._pool)
         await self._propagate_discover_failure(job, err)
+        await self._propagate_download_failure(job, err)
 
     async def _propagate_discover_failure(self, job: dict[str, Any], reason: str) -> None:
         """Un job `discover` échoué doit sortir la requête de `discovering`.
 
         Sinon `request_status` répond `discovering` à jamais (le ticket
         asynchrone devient un trou noir). Sans effet pour les jobs `download`
-        (échec géré par item) ni pour les sources V1 sans requête.
+        (cf. `_propagate_download_failure`) ni pour les sources V1 sans requête.
         """
         if job.get("command") != "discover":
             return
@@ -240,53 +211,24 @@ class ScraperOrchestrator:
         except Exception:  # noqa: BLE001 — best-effort, ne doit pas masquer l'échec initial
             log.exception("orchestrator.propagate_failure_error", source_id=str(source_id))
 
-    async def _build_env(self, platform: str, source: dict[str, Any]) -> dict[str, str]:
-        # Aucun secret d'infrastructure ici : le scraper écrit l'audio sur le
-        # volume monté (output.dir) et n'appelle aucun service interne. En
-        # envoyer un l'exposerait dans un conteneur qui n'en a pas l'usage.
-        env: dict[str, str] = {
-            "LOG_LEVEL": settings.log_level,
-        }
-        cookies = await self._resolve_cookies(platform, source)
-        if cookies:
-            env[f"{platform.upper()}_COOKIES_B64"] = cookies
-        return env
+    async def _propagate_download_failure(self, job: dict[str, Any], reason: str) -> None:
+        """Une vidéo dont le job échoue passe `failed`, seul état relançable.
 
-    async def _resolve_cookies(self, platform: str, source: dict[str, Any]) -> str:
-        """Cookies du credential lié à la source (via son secret), sinon .env."""
-        cred_id = source.get("credentials_id")
-        if cred_id is not None:
-            cred = await get_credential_by_id(cred_id, pool=self._pool)
-            if cred is not None and cred.get("secret_id") is not None:
-                value = await _get_secret_store().read_secret_by_id(
-                    secret_id=cred["secret_id"],
-                    user_id=cred["user_id"],
+        Laissée `pending_download` sans job en vol, elle ferait attendre la
+        requête à jamais, invisible pour `retry_failed`.
+        """
+        item_id = job.get("source_item_id")
+        if job.get("command") != "download" or item_id is None:
+            return
+        try:
+            item = await source_items.get_by_id(item_id, pool=self._pool)
+            if item is not None:
+                await source_items.update_source_item_status(
+                    job["source_id"],
+                    item["platform_item_id"],
+                    "failed",
+                    error=reason,
                     pool=self._pool,
                 )
-                if value:
-                    return value
-                log.warning(
-                    "orchestrator.credential_secret_unresolvable",
-                    credentials_id=str(cred_id),
-                    platform=platform,
-                )
-        return get_cookies_b64(platform)
-
-    def _build_payload(self, job: dict[str, Any], source: dict[str, Any]) -> dict[str, Any]:
-        # Préfixe scopé au tenant/source (le concept role_project est retiré,
-        # migration 0011) ; "v2" garde la structure de chemin stable : c'est un
-        # sous-répertoire du volume local.
-        prefix = f"{job['tenant_id']}/v2/{source['id']}/"
-        return {
-            "task_id": str(job["id"]),
-            "command": job["command"],
-            "url": source["url"],
-            "options": dict(_DEFAULT_OPTIONS),
-            # output = {dir, prefix} seulement : plus de "type" (discriminant à
-            # valeur unique), plus de "format" (dérivé de options.audio_format,
-            # seule source de vérité). Cf. docs/specs/03-scrapers.md.
-            "output": {
-                "dir": settings.audio_volume_dir,
-                "prefix": prefix,
-            },
-        }
+        except Exception:  # noqa: BLE001 — best-effort, ne doit pas masquer l'échec initial
+            log.exception("orchestrator.propagate_failure_error", source_item_id=str(item_id))

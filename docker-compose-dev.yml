@@ -31,10 +31,9 @@ services:
       INSTAGRAM_COOKIES_B64: ${INSTAGRAM_COOKIES_B64:-}
       TIKTOK_COOKIES_B64: ${TIKTOK_COOKIES_B64:-}
       MAX_CONCURRENT_SCRAPERS: ${MAX_CONCURRENT_SCRAPERS:-5}
-      SCRAPER_IMAGE_TAG: ${SCRAPER_IMAGE_TAG:-${IMAGE_TAG:-latest}}
       # Relais audio volume local (tâches 3/4/6) : le backend balaie les
       # orphelins et mesure l'espace libre sur CE répertoire — il doit donc
-      # voir le MÊME volume que les conteneurs scraper/worker qu'il lance.
+      # voir le MÊME volume que le téléchargeur et les workers qu'il lance.
       # AUDIO_VOLUME_DIR a un défaut (aligné sur celui de Settings) ; pas
       # AUDIO_VOLUME_HOST_DIR : une valeur par défaut rendrait le réglage non
       # vide et désarmerait DÉFINITIVEMENT les gardes fail-closed des tâches
@@ -43,7 +42,7 @@ services:
       # avec un message lisible ; les gardes applicatives restent le filet
       # pour un backend lancé hors compose (ex. `uvicorn --reload` en local).
       AUDIO_VOLUME_DIR: ${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
-      AUDIO_VOLUME_HOST_DIR: ${AUDIO_VOLUME_HOST_DIR:?AUDIO_VOLUME_HOST_DIR doit être posé dans .env (chemin HOST du volume audio partagé scraper/worker/backend, cf. .env.example) — ne JAMAIS lui donner de défaut, voir commentaire ci-dessus}
+      AUDIO_VOLUME_HOST_DIR: ${AUDIO_VOLUME_HOST_DIR:?AUDIO_VOLUME_HOST_DIR doit être posé dans .env (chemin HOST du volume audio partagé téléchargeur/worker/backend, cf. .env.example) — ne JAMAIS lui donner de défaut, voir commentaire ci-dessus}
       RESULT_RETENTION_DAYS: ${RESULT_RETENTION_DAYS:-30}
       # Clés SaaS de transcription
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -68,12 +67,29 @@ services:
     volumes:
       # Cross-app launcher menu — éditable côté CT sans rebuild
       - ./apps.json:/app/apps.json:ro
-      # Même volume audio que les conteneurs scraper/worker (cf. commentaire
+      # Même volume audio que le téléchargeur et les workers (cf. commentaire
       # sur AUDIO_VOLUME_HOST_DIR ci-dessus) : le balayeur d'orphelins et la
       # garde disque du backend en ont besoin pour voir les mêmes fichiers.
       - ${AUDIO_VOLUME_HOST_DIR:?AUDIO_VOLUME_HOST_DIR doit être posé dans .env — voir .env.example}:${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
     ports:
       - "${BACKEND_PORT:-8000}:8000"
+    networks: [default, downloads]
+
+  # Télécharge l'audio des vidéos. Ne reçoit aucun secret d'infrastructure et ne
+  # voit ni la base ni le frontend : c'est le seul service qui traite des
+  # contenus venus d'Internet.
+  downloader:
+    image: downloader-roles:${IMAGE_TAG:-latest}
+    init: true
+    environment:
+      AUDIO_VOLUME_DIR: ${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
+    cap_drop: [ALL]
+    # Écrire dans le dossier audio du serveur, quel qu'en soit le propriétaire.
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ${AUDIO_VOLUME_HOST_DIR:?AUDIO_VOLUME_HOST_DIR doit être posé dans .env — voir .env.example}:${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
+    networks: [downloads]
 
   frontend:
     image: frontend-roles:${IMAGE_TAG:-latest}
@@ -96,3 +112,6 @@ services:
 
 volumes:
   postgres_data:
+
+networks:
+  downloads:

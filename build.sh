@@ -3,35 +3,31 @@ set -euo pipefail
 
 IMAGE_TAG="${IMAGE_TAG:-latest}"
 
-BACKEND_IMAGE="backend-roles:${IMAGE_TAG}"
-FRONTEND_IMAGE="frontend-roles:${IMAGE_TAG}"
+# $1 = image, $2 = Dockerfile, $3 = contexte
+build_image() {
+  echo "Build $1:${IMAGE_TAG}"
+  docker build -f "$2" -t "$1:${IMAGE_TAG}" "$3"
+}
 
-echo "Build backend: ${BACKEND_IMAGE}"
-docker build \
-  -f backend/Dockerfile \
-  -t "${BACKEND_IMAGE}" \
-  .
+# Retire les autres tags de NOTRE image, jamais celles des autres projets.
+remove_old_tags() {
+  echo "Nettoyage des anciennes images $1..."
+  docker images "$1" --format "{{.Repository}}:{{.Tag}} {{.ID}}" \
+    | grep -v "^$1:${IMAGE_TAG} " \
+    | awk '{print $2}' \
+    | xargs -r docker rmi || true
+}
 
-echo "Build frontend: ${FRONTEND_IMAGE}"
-docker build \
-  -f frontend/Dockerfile \
-  -t "${FRONTEND_IMAGE}" \
-  frontend
+build_image backend-roles backend/Dockerfile .
+build_image frontend-roles frontend/Dockerfile frontend
+build_image downloader-roles docker/downloader/Dockerfile docker/downloader
 
-echo "Nettoyage des anciennes images backend-roles..."
-docker images "backend-roles" --format "{{.Repository}}:{{.Tag}} {{.ID}}" \
-  | grep -v "${BACKEND_IMAGE}" \
-  | awk '{print $2}' \
-  | xargs -r docker rmi || true
-
-echo "Nettoyage des anciennes images frontend-roles..."
-docker images "frontend-roles" --format "{{.Repository}}:{{.Tag}} {{.ID}}" \
-  | grep -v "${FRONTEND_IMAGE}" \
-  | awk '{print $2}' \
-  | xargs -r docker rmi || true
+for image in backend-roles frontend-roles downloader-roles; do
+  remove_old_tags "$image"
+done
 
 echo "Prune des layers Docker inutilisés..."
 docker image prune -f
 
 echo "Images restantes :"
-docker images | grep -E "backend-roles|frontend-roles"
+docker images | grep -E "backend-roles|frontend-roles|downloader-roles"

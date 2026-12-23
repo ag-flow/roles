@@ -1,11 +1,12 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import useSWR from 'swr';
 import { createSecret, SECRET_TYPE_LABELS } from '@/lib/api/secrets';
 import type { SecretType } from '@/lib/api/secrets';
 import { listWallets } from '@/lib/api/wallets';
 import type { CredentialPlatform } from '@/lib/types';
+import { CookiesFileInput } from '../social-accounts/CookiesFileInput';
 import { CookiesGuide } from '../social-accounts/CookiesGuide';
 
 interface Props {
@@ -33,17 +34,6 @@ function cookiesPlatform(t: SecretType): CredentialPlatform {
   return t.replace('-cookies', '') as CredentialPlatform;
 }
 
-async function fileToBase64(file: File): Promise<string> {
-  const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    const byte = bytes[i] ?? 0;
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary);
-}
-
 export function AddSecretModal({ onClose, onSaved }: Props) {
   const { data: wallets } = useSWR(['wallets'], () => listWallets());
 
@@ -51,13 +41,10 @@ export function AddSecretModal({ onClose, onSaved }: Props) {
   const [label, setLabel] = useState('');
   const [apiKeyValue, setApiKeyValue] = useState('');
   const [cookiesB64, setCookiesB64] = useState('');
-  const [fileName, setFileName] = useState('');
-  const [dragging, setDragging] = useState(false);
   // null = pas encore touché par l'utilisateur → présélection calculée ci-dessous
   const [storageChoice, setStorageChoice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const walletList = wallets ?? [];
   const effectiveStorage =
@@ -65,17 +52,6 @@ export function AddSecretModal({ onClose, onSaved }: Props) {
 
   const cookiesMode = isCookiesType(secretType);
   const value = cookiesMode ? cookiesB64 : apiKeyValue;
-
-  const handleFile = async (file: File) => {
-    setFileName(file.name);
-    try {
-      const b64 = await fileToBase64(file);
-      setCookiesB64(b64);
-      setError(null);
-    } catch (e) {
-      setError('Erreur de lecture du fichier : ' + String(e));
-    }
-  };
 
   const handleSubmit = async () => {
     if (!label.trim()) {
@@ -141,47 +117,14 @@ export function AddSecretModal({ onClose, onSaved }: Props) {
             <span style={{ display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 500 }}>
               Fichier cookies.txt
             </span>
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragging(false);
-                const file = e.dataTransfer.files[0];
-                if (file) void handleFile(file);
+            <CookiesFileInput
+              loaded={cookiesB64 !== ''}
+              onLoaded={(base64) => {
+                setCookiesB64(base64);
+                setError(null);
               }}
-              style={{
-                border: `2px dashed ${dragging ? '#2563eb' : cookiesB64 ? '#16a34a' : '#d1d5db'}`,
-                borderRadius: 6,
-                padding: '1.25rem',
-                textAlign: 'center',
-                cursor: 'pointer',
-                backgroundColor: dragging ? '#eff6ff' : cookiesB64 ? '#f0fdf4' : '#fafafa',
-                transition: 'border-color 0.15s, background-color 0.15s',
-                userSelect: 'none',
-              }}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".txt,text/plain"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleFile(file);
-                }}
-                style={{ display: 'none' }}
-              />
-              {cookiesB64 ? (
-                <span style={{ fontSize: '0.875rem', color: '#16a34a', fontWeight: 500 }}>
-                  ✓ {fileName}
-                </span>
-              ) : (
-                <span style={{ fontSize: '0.875rem', color: '#6b7280' }}>
-                  {dragging ? 'Relâche pour charger' : 'Glisse le fichier ici ou clique pour parcourir'}
-                </span>
-              )}
-            </div>
+              onError={setError}
+            />
             <CookiesGuide platform={cookiesPlatform(secretType)} />
           </div>
         ) : (

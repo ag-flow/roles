@@ -220,7 +220,7 @@ if _env_needs_generation SECRET_ENCRYPTION_KEY; then
     echo "==> SECRET_ENCRYPTION_KEY générée"
 fi
 
-# Volume audio partagé scraper → worker → backend (balayeur + garde disque).
+# Volume audio partagé téléchargeur → worker → backend (balayeur + garde disque).
 # `docker-compose-dev.yml` l'utilise avec `${AUDIO_VOLUME_HOST_DIR:?}`, qui
 # échoue sur vide comme sur absent, et `.env.example` le livre VIDE : sans
 # cette complétion, le déploiement s'arrête sur un message lisible mais exige
@@ -231,7 +231,7 @@ fi
 # deux protections ne sont pas redondantes :
 #   * ce script pose la valeur sur la CIBLE DE DÉPLOIEMENT, où le répertoire
 #     existe réellement et est monté dans les conteneurs ;
-#   * les gardes de `scraper_orchestrator` / `worker_manager` / `audio_sweeper`
+#   * les gardes de `worker_manager` / `audio_sweeper` et du téléchargeur
 #     protègent tous les AUTRES contextes — au premier chef un backend lancé
 #     hors compose (`uvicorn --reload` en local), où aucun montage n'existe et
 #     où l'audio irait dans le système de fichiers éphémère d'un conteneur qui
@@ -259,7 +259,7 @@ unset -f _env_needs_generation
 # version antérieure bloquerait son démarrage hors compose. On journalise les
 # NOMS, jamais les valeurs — certaines sont des secrets.
 _env_drop_obsolete() {
-    local pattern='^(MINIO_[A-Z_]+|DEPOSIT_[A-Z_]+|STUB_DEPOSIT_DIR|DISABLE_DEPOSIT_WORKER|LOCAL_ADMIN_(ENABLED|USER|PASSWORD|EMAIL))='
+    local pattern='^(MINIO_[A-Z_]+|DEPOSIT_[A-Z_]+|STUB_DEPOSIT_DIR|SCRAPER_IMAGE_TAG|DISABLE_DEPOSIT_WORKER|LOCAL_ADMIN_(ENABLED|USER|PASSWORD|EMAIL))='
     local names
     names="$(grep -oE "$pattern" "$ENV_FILE" | tr -d '=' | tr '\n' ' ' || true)"
     [ -z "$names" ] && return 0

@@ -206,12 +206,12 @@ async def test_orchestrator_refuses_new_job_below_min_free_gb(
         )
 
     def _must_not_run(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("run_container ne doit pas être appelé : garde disque déclenchée")
+        raise AssertionError("run_task ne doit pas être appelé : garde disque déclenchée")
 
     monkeypatch.setattr(sj, "mark_job_processing", fake_mark_processing)
     monkeypatch.setattr(sj, "mark_job_failed", fake_mark_failed)
     monkeypatch.setattr(sm, "get_source", fake_get_source)
-    monkeypatch.setattr(scraper_orchestrator, "run_container", _must_not_run)
+    monkeypatch.setattr(scraper_orchestrator, "run_task", _must_not_run)
 
     job = {
         "id": uuid4(),
@@ -264,12 +264,12 @@ async def test_orchestrator_refuses_job_when_audio_volume_dir_unreachable(
         )
 
     def _must_not_run(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("run_container ne doit pas être appelé : garde disque indisponible")
+        raise AssertionError("run_task ne doit pas être appelé : garde disque indisponible")
 
     monkeypatch.setattr(sj, "mark_job_processing", fake_mark_processing)
     monkeypatch.setattr(sj, "mark_job_failed", fake_mark_failed)
     monkeypatch.setattr(sm, "get_source", fake_get_source)
-    monkeypatch.setattr(scraper_orchestrator, "run_container", _must_not_run)
+    monkeypatch.setattr(scraper_orchestrator, "run_task", _must_not_run)
 
     job = {
         "id": uuid4(),

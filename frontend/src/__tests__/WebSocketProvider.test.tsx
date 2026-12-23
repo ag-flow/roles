@@ -22,6 +22,7 @@ describe('WebSocketProvider', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     connectSpy.mockRestore();
     disconnectSpy.mockRestore();
   });
@@ -46,7 +47,22 @@ describe('WebSocketProvider', () => {
     expect(connectSpy).not.toHaveBeenCalled();
   });
 
+  it('ne connecte pas sans adresse configurée, plutôt que de viser le poste du visiteur', () => {
+    vi.stubEnv('NEXT_PUBLIC_API_URL', '');
+    useSessionMock.mockReturnValue({
+      data: { accessToken: 'ghp_secret_abc' },
+      status: 'authenticated',
+    });
+    render(
+      <WebSocketProvider>
+        <div>child</div>
+      </WebSocketProvider>,
+    );
+    expect(connectSpy).not.toHaveBeenCalled();
+  });
+
   it('connecte avec le token en query param quand la session est OK', async () => {
+    vi.stubEnv('NEXT_PUBLIC_API_URL', 'https://api.example.org');
     useSessionMock.mockReturnValue({
       data: { accessToken: 'ghp_secret_abc' },
       status: 'authenticated',
@@ -63,6 +79,7 @@ describe('WebSocketProvider', () => {
   });
 
   it('disconnect au unmount', () => {
+    vi.stubEnv('NEXT_PUBLIC_API_URL', 'https://api.example.org');
     useSessionMock.mockReturnValue({
       data: { accessToken: 'tok' },
       status: 'authenticated',

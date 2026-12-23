@@ -18,4 +18,4 @@ echo "Tagging HEAD as $VERSION"
 git tag -a "$VERSION" -m "Release $VERSION"
 
 echo "Push the tag with : git push origin $VERSION"
-echo "(Le push déclenchera le workflow build-scrapers et publiera vers GHCR)"
+echo "(Le push déclenchera les workflows build-app et build-workers, qui publieront vers GHCR)"

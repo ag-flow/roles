@@ -5,13 +5,13 @@ import { useSession } from 'next-auth/react';
 import type { ReactNode } from 'react';
 import { wsManager } from '@/lib/ws/connection';
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
-
-function buildWsUrl(token: string): string {
+function buildWsUrl(token: string): string | null {
+  // Pas d'adresse par défaut : `localhost` désignerait le poste du visiteur, et
+  // la page lui enverrait le jeton de session (BUG-51).
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (!apiUrl) return null;
   // http(s) → ws(s) en gardant le hostname/path
-  const wsBase = API_BASE.replace(/^http/, 'ws');
-  return `${wsBase}/ws?token=${encodeURIComponent(token)}`;
+  return `${apiUrl.replace(/^http/, 'ws')}/ws?token=${encodeURIComponent(token)}`;
 }
 
 interface Props {
@@ -35,8 +35,9 @@ export function WebSocketProvider({ children }: Props) {
     status === 'authenticated' ? session?.accessToken : undefined;
 
   useEffect(() => {
-    if (!accessToken) return;
-    wsManager.connect(buildWsUrl(accessToken));
+    const url = accessToken ? buildWsUrl(accessToken) : null;
+    if (url === null) return;
+    wsManager.connect(url);
     return () => {
       wsManager.disconnect();
     };

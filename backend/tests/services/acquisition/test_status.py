@@ -163,3 +163,21 @@ async def test_multi_actor_queue_position_is_consistent(pool: asyncpg.Pool) -> N
 
     jobs = await scraping_jobs_helper.list_jobs(status="pending", pool=pool)
     assert len(jobs) == 2
+
+
+async def test_failed_request_gives_its_reason(pool: asyncpg.Pool) -> None:
+    submitted = await submit_acquisition(
+        url="https://www.instagram.com/nasa/",
+        submitted_by="claude-web",
+        tenant_id=TENANT_ID,
+        today=date(2026, 7, 5),
+        pool=pool,
+    )
+    key = submitted["request_key"]
+    assert (await request_status(key, pool=pool))["error"] is None
+    job = await scraping_jobs_helper.claim_next_pending_job("w", pool=pool)
+    assert job is not None
+    await scraping_jobs_helper.mark_job_failed(job["id"], "lien de compte refusé", pool=pool)
+    await ar.update_status(key, "failed", pool=pool)
+
+    assert (await request_status(key, pool=pool))["error"] == "lien de compte refusé"

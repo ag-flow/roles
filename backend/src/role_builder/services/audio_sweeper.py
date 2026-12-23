@@ -176,8 +176,7 @@ async def check_disk_guard() -> tuple[str, dict[str, Any], str] | None:
         # audio_volume_dir illisible ou absent DEPUIS CE PROCESSUS (hors de
         # son contrôle : droits, montage manquant) — on ne sait donc pas
         # s'il reste de la place. Refuser plutôt que de laisser le job
-        # avancer sur une garde qu'on ne peut pas vérifier (même discipline
-        # fail closed que audio_volume_host_dir vide côté orchestrateur).
+        # avancer sur une garde qu'on ne peut pas vérifier (fail closed).
         err = (
             f"garde disque indisponible : {settings.audio_volume_dir} "
             f"inaccessible depuis l'orchestrateur ({exc}) — refus du job "

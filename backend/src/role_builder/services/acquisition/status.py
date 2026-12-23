@@ -16,6 +16,7 @@ from uuid import UUID
 import asyncpg
 
 from role_builder.db_helpers import acquisition_requests as ar
+from role_builder.db_helpers import scraping_jobs as scraping_jobs_helper
 from role_builder.db_helpers import source_items as source_items_helper
 from role_builder.db_helpers import sources as sources_helper
 from role_builder.db_helpers import transcription_jobs as transcription_jobs_helper
@@ -44,12 +45,18 @@ async def request_status(request_key: str, *, pool: asyncpg.Pool) -> dict[str, A
     )
     queue_position = await compute_queue_position(source_id, pool=pool) if source_id else None
 
+    failed = request["status"] == "failed" and source_id is not None
+    error = (
+        await scraping_jobs_helper.get_last_discover_error(source_id, pool=pool) if failed else None
+    )
+
     result: dict[str, Any] = {
         "request_key": request["request_key"],
         "kind": request["kind"],
         "status": derive_display_status(
             request["status"], counts, selected_total=counts["selected"]
         ),
+        "error": error,
         "submitted_by": request["submitted_by"],
         "submitted_at": request["created_at"].isoformat(),
         "counts": counts,

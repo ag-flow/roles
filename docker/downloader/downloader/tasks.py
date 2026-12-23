@@ -1,0 +1,192 @@
+"""Les deux tâches du service, sous forme de flux d'événements.
+
+Contrat : docs/specs/03-scrapers.md. Le dernier événement est toujours
+`_exit` ; un flux qui s'arrête sans lui est une tâche interrompue.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+import tempfile
+import time
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import structlog
+
+from downloader.models import TaskRequest
+from downloader.platforms import PLATFORMS
+from downloader.runner import CookiesError, Result, cookies_args, run_yt_dlp
+
+log = structlog.get_logger(__name__)
+
+Event = dict[str, Any]
+
+# Rythme des signes de vie : l'appelant distingue ainsi un long téléchargement
+# d'un service muet, et son départ est remarqué à la prochaine écriture.
+HEARTBEAT_S = 20.0
+TIMEOUT_S = 3600.0
+
+_OK, _FAILED, _ITEM_FAILED = 0, 2, 3
+# Son attendu par les services de transcription : mono, 16 kHz, léger à envoyer.
+_AUDIO_ARGS = "ExtractAudio:-ac 1 -ar 16000 -b:a 32k"
+
+
+async def run(request: TaskRequest, *, audio_dir: Path) -> AsyncIterator[Event]:
+    """Exécute la tâche demandée."""
+    started = time.monotonic()
+    yield {"type": "started", "task_id": request.task_id}
+    steps = _discover(request) if request.command == "discover" else _download(request, audio_dir)
+    returncode = _OK
+    async for event in steps:
+        if event["type"] in ("error", "item_failed"):
+            returncode = _FAILED if event["type"] == "error" else _ITEM_FAILED
+        yield event
+    log.info(
+        "task.finished",
+        task_id=request.task_id,
+        platform=request.platform,
+        command=request.command,
+        returncode=returncode,
+        seconds=round(time.monotonic() - started, 1),
+    )
+    yield {"type": "_exit", "returncode": returncode}
+
+
+async def _supervise(request: TaskRequest, args: list[str]) -> AsyncIterator[Event | Result]:
+    """Rend des signes de vie pendant yt-dlp, puis son résultat."""
+    platform = PLATFORMS[request.platform]
+    cookies = request.cookies_b64.get_secret_value() if request.cookies_b64 else None
+    deadline = time.monotonic() + TIMEOUT_S
+    try:
+        with cookies_args(cookies) as cookie_options:
+            # `--` : une adresse ne doit jamais être lue comme une option.
+            command = ["--ies", platform.extractors, *cookie_options, *args, "--", request.url]
+            process = asyncio.create_task(run_yt_dlp(command))
+            try:
+                while not process.done():
+                    if time.monotonic() > deadline:
+                        yield Result(returncode=1, stdout="", reason="délai dépassé")
+                        return
+                    await asyncio.wait({process}, timeout=HEARTBEAT_S)
+                    if not process.done():
+                        yield {"type": "progress", "item_id": request.item_id, "phase": "running"}
+                yield process.result()
+            finally:
+                process.cancel()
+                await asyncio.gather(process, return_exceptions=True)
+    except CookiesError as exc:
+        yield Result(returncode=1, stdout="", reason=str(exc))
+
+
+async def _discover(request: TaskRequest) -> AsyncIterator[Event]:
+    refusal = PLATFORMS[request.platform].list_refusal(request.url)
+    if refusal:
+        yield {"type": "error", "error": refusal}
+        return
+    args = ["--flat-playlist", "--dump-json", "--playlist-end", str(request.max_items)]
+    async for step in _supervise(request, args):
+        if not isinstance(step, Result):
+            yield step
+        elif step.returncode != 0:
+            yield {"type": "error", "error": step.reason}
+        elif items := _parse_items(step.stdout, limit=request.max_items):
+            yield {"type": "discovered", "total": len(items), "items": items}
+        else:
+            yield {"type": "error", "error": "aucune vidéo trouvée à cette adresse"}
+
+
+def _parse_items(stdout: str, *, limit: int) -> list[Event]:
+    items = []
+    for line in stdout.splitlines():
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        # Une entrée de liste porte l'adresse de la vidéo dans `url` ; une vidéo
+        # seule y porte celle, provisoire, du fichier.
+        is_listed = entry.get("_type") == "url"
+        duration = entry.get("duration")
+        items.append(
+            {
+                "id": entry.get("id"),
+                "url": entry.get("url" if is_listed else "webpage_url"),
+                "title": entry.get("title"),
+                "duration_s": int(duration) if duration is not None else None,
+                "published_at": _iso_date(entry.get("upload_date")),
+                "thumbnail_url": entry.get("thumbnail"),
+            }
+        )
+    # yt-dlp applique sa limite à chaque onglet d'une chaîne, pas au total.
+    return items[:limit]
+
+
+def _iso_date(upload_date: str | None) -> str | None:
+    if not upload_date or len(upload_date) != 8:
+        return None
+    return f"{upload_date[:4]}-{upload_date[4:6]}-{upload_date[6:]}T00:00:00Z"
+
+
+async def _download(request: TaskRequest, audio_dir: Path) -> AsyncIterator[Event]:
+    # Le créer masquerait un volume non monté : l'audio partirait avec le conteneur.
+    if not audio_dir.is_dir():  # noqa: ASYNC240
+        yield {"type": "error", "error": "volume audio absent du téléchargeur"}
+        return
+    folder = audio_dir / str(request.prefix)
+    # Fichiers locaux, opérations instantanées : les déporter dans un thread
+    # n'apporterait rien ici.
+    folder.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240
+    # Dossier de travail sur le MÊME volume : le renommage final est atomique, et
+    # un échec ne touche jamais l'audio d'un passage précédent.
+    workdir = Path(tempfile.mkdtemp(prefix=".partiel-", dir=folder))
+    args = [
+        # Rythme d'un humain : enchaînées sans pause, les vidéos d'une chaîne
+        # feraient bloquer l'adresse du serveur par la plateforme.
+        "--sleep-interval",
+        "3",
+        "--max-sleep-interval",
+        "10",
+        "--no-playlist",
+        # Une publication Instagram peut contenir plusieurs vidéos.
+        "--playlist-items",
+        "1",
+        # Un direct ne se termine pas : il occuperait le service sans fin.
+        "--match-filters",
+        "!is_live",
+        "-f",
+        PLATFORMS[request.platform].audio_format,
+        "-x",
+        "--audio-format",
+        "mp3",
+        "--postprocessor-args",
+        _AUDIO_ARGS,
+        "-o",
+        str(workdir / "audio.%(ext)s"),
+    ]
+    try:
+        async for step in _supervise(request, args):
+            if isinstance(step, Result):
+                yield _store(request, step, workdir / "audio.mp3", folder)
+            else:
+                yield step
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _store(request: TaskRequest, result: Result, produced: Path, folder: Path) -> Event:
+    reason = result.reason
+    if not reason and not produced.is_file():
+        reason = "aucun audio obtenu (vidéo en direct ou indisponible)"
+    if reason:
+        return {"type": "item_failed", "item_id": request.item_id, "error": reason}
+    final = folder / f"{request.item_id}.mp3"
+    produced.replace(final)
+    return {
+        "type": "item_done",
+        "item_id": request.item_id,
+        "audio_path": str(final),
+        "metadata": {"size_bytes": final.stat().st_size, "format": "mp3"},
+    }

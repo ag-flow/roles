@@ -48,8 +48,8 @@ Soumet une acquisition (chaîne, playlist, compte ou vidéo unique).
 - `note` : intention libre, tracée (ex. « corpus UX pour rôle designer »).
 
 → `{request_key, status: "discovering", platform, url}`
-Erreurs : `UNSUPPORTED_PLATFORM`, `INVALID_URL`, `NO_CREDENTIALS`
-(pas de cookies actifs pour la plateforme).
+Erreurs : `UNSUPPORTED_PLATFORM`, `INVALID_URL`. Aucun compte n'est requis
+depuis le 2026-12-23 (`NO_CREDENTIALS` a disparu).
 
 `request_key` : slug lisible et stable (ex. `yt-clea-ux-2026-07-04-a3f2`) —
 clé de reprise conversationnelle, au même titre que les noms d'instances
@@ -138,6 +138,7 @@ cours. Une requête upload sans close reste ouverte (corpus au fil de l'eau).
   "kind": "scrape | upload",
   "status": "discovering | discovered | open_for_upload | acquiring |
              completed | partially_failed | failed | cancelled",
+  "error": null,                    // raison, quand la découverte a échoué
   "submitted_by": "...", "submitted_at": "...",
   "counts": {
     "discovered": 200, "selected": 30,
@@ -303,7 +304,7 @@ CREATE TABLE corpus_pull_cursors (
    par MCP.
 6. **Erreurs** : format uniforme `{code, message, details}`. Codes :
    `UNKNOWN_REQUEST`, `UNSUPPORTED_PLATFORM`, `INVALID_URL`,
-   `NO_CREDENTIALS`, `NOT_IN_DISCOVERED_STATE`, `DOCFLOW_DEPOSIT_FAILED`,
+   `NOT_IN_DISCOVERED_STATE`, `DOCFLOW_DEPOSIT_FAILED`,
    `ALREADY_CANCELLED`, `UNSUPPORTED_MEDIA`, `REQUEST_CLOSED`,
    `UPLOAD_NOT_FOUND`, `UPLOAD_EXPIRED`.
 

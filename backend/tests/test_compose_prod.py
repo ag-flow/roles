@@ -75,3 +75,24 @@ def test_no_file_of_the_repository_is_mounted() -> None:
     volumes = [v for s in _services().values() for v in s.get("volumes", [])]
 
     assert not [v for v in volumes if v.startswith(".")]
+
+
+def test_downloader_is_kept_away_from_the_rest() -> None:
+    """Il traite des contenus d'Internet et n'authentifie pas ses appels : ni port
+    publié, ni accès à la base, ni secret d'infrastructure."""
+    services = _services()
+    downloader = services["downloader"]
+
+    assert "ports" not in downloader
+    assert downloader["networks"] == ["downloads"]
+    assert [n for n, s in services.items() if "downloads" in s.get("networks", [])] == [
+        "backend",
+        "downloader",
+    ]
+    assert set(downloader["environment"]) == {"AUDIO_VOLUME_DIR"}
+
+
+def test_downloader_and_backend_share_the_audio_folder() -> None:
+    services = _services()
+
+    assert services["downloader"]["volumes"] == services["backend"]["volumes"]

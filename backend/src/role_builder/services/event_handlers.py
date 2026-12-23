@@ -1,10 +1,6 @@
-"""Dispatch des events NDJSON émis par les containers scrapers vers la DB.
+"""Écriture en base des événements du téléchargeur (contrat : spec 03).
 
-Le scraper émet les types d'events documentés en spec 03 (started,
-discovered, progress, item_done, item_failed, complete, error). Les
-events internes injectés par docker_runner (`_invalid_line`, `_exit`)
-sont logués mais ne déclenchent pas d'écriture DB — l'orchestrator
-inspecte le returncode pour clore le job.
+`_exit` n'arrive pas ici : l'orchestrateur le consomme pour clore le job.
 """
 
 from __future__ import annotations
@@ -123,25 +119,12 @@ async def handle_scraper_event(
         )
         return
 
-    if etype == "complete":
-        log.info(
-            "scraper.complete",
-            job_id=str(job["id"]),
-            downloaded=event.get("downloaded"),
-            failed=event.get("failed"),
-        )
-        return
-
     if etype == "error":
         log.warning(
             "scraper.error",
             job_id=str(job["id"]),
-            message=event.get("message"),
+            error=event.get("error"),
         )
-        return
-
-    if etype in ("_invalid_line", "_exit"):
-        log.warning("scraper.internal_event", payload=event)
         return
 
     log.warning("scraper.unknown_event", job_id=str(job["id"]), payload=event)

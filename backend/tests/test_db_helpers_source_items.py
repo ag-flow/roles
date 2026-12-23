@@ -78,6 +78,7 @@ async def test_insert_source_items_bulk_uses_executemany(
     items = [
         {
             "id": "vid-1",
+            "url": "https://www.tiktok.com/@a/video/1",
             "title": "T1",
             "duration_s": 100,
             "published_at": datetime(2024, 1, 1, tzinfo=UTC),
@@ -106,6 +107,7 @@ async def test_insert_source_items_bulk_uses_executemany(
     assert source_id in batch[0]
     assert tenant_id in batch[0]
     assert "vid-1" in batch[0]
+    assert "https://www.tiktok.com/@a/video/1" in batch[0]
 
 
 async def test_insert_source_items_bulk_accepts_description_and_tags(

@@ -63,20 +63,21 @@ un document docflow par vidéo*.
   avancement. `échoué` sur un maître = le maître a échoué, pas une vidéo.
 - **La consommation est une lecture simple**, répétable, **sans flag** : la donnée est disponible
   le temps du stockage, et pas une seconde de plus.
-- Scrapers : containers Docker one-shot (yt-dlp + ffmpeg), contrat **stdin JSON / stdout NDJSON**
-  — son bloc `output` vaut `{dir, prefix}` (révisé avec la chute de MinIO). L'audio passe
-  par un **volume mappé sur un chemin local** du host — plus de MinIO, plus d'upload, pour
-  l'audio : `audio_volume_dir`/`audio_volume_host_dir` (chemins conteneur/host du montage) et la
-  garde `audio_orphan_retention_h`/`audio_min_free_gb`/`audio_sweep_interval_min` (balayeur d'orphelins, `audio_sweeper.py`).
+- **Téléchargement : un service permanent**, `docker/downloader` (décidé le 2026-12-23, remplace les
+  conteneurs one-shot) : un seul yt-dlp, un module de réglages par plateforme, `POST /tasks` rend un
+  flux NDJSON (contrat : `docs/specs/03-scrapers.md`). Il n'a **ni accès Docker, ni accès à la base,
+  ni secret d'infrastructure**, et n'est joint que par le backend (réseau `downloads`). Les comptes
+  sont **facultatifs**. L'audio passe par un **volume mappé sur un chemin local** du host :
+  `audio_volume_dir`/`audio_volume_host_dir` (chemins conteneur/host du montage) et la garde
+  `audio_orphan_retention_h`/`audio_min_free_gb`/`audio_sweep_interval_min` (`audio_sweeper.py`).
 - **La transcription est TOUJOURS un service distant**, et c'est **l'utilisateur qui choisit
   lequel** dans son paramétrage. Whisper n'est **jamais** sur la machine : plus de faster-whisper
   local, plus de GPU, plus de pve2. Conséquence : tout est payant, et c'est la **clé de
   l'utilisateur** qui paie — son quota est le garde-fou.
-- **Hébergement** : VM dédiée devpod. Le backend pilote le Docker **du host** en **`DOCKER_HOST=ssh://`**
-  — pas de mTLS, pas de socket monté. Les scrapers ne reçoivent **pas** `--network <projet>_default`
-  (retiré : ils n'appellent plus aucun service interne ; leur env ne porte que `LOG_LEVEL` et les
-  cookies). La clé SSH est un **secret système** posé dans l'application
-  (portée sans `user_id`, administrateur seulement, **écriture seule**).
+- **Hébergement** : stack Docker compose (Komodo). Seuls les **workers de transcription** supposent
+  encore un Docker du host piloté en **`DOCKER_HOST=ssh://`** — pas de mTLS, pas de socket monté ;
+  la clé SSH est un **secret système** posé dans l'application (portée sans `user_id`,
+  administrateur seulement, **écriture seule**). Non fait, à revoir avec la transcription.
 - Frontend Next.js 14 **en sursis** : ne rien y développer de nouveau sans décision de l'architecte.
 
 ### ⚠ Divergences assumées
@@ -245,7 +246,7 @@ sudo ./dev-deploy.sh dev                                 # livraison machine de 
 ```
 Types backend : `mypy` est en dépendance dev **sans configuration ni étape CI** — **à confirmer**.
 **Layout** : `backend/` (`src/role_builder/`, `tests/`) · `frontend/` · `migrations/` · `docker/`
-(scrapers one-shot, worker transcription) · `infra/` (LXC, Docker, Alloy) · `deploy/` · `scripts/`
+(téléchargeur, worker transcription) · `infra/` (LXC, Docker, Alloy) · `deploy/` · `scripts/`
 · `docs/` · `Bugs/`.
 
 ## Vérification avant validation

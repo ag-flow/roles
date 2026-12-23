@@ -106,6 +106,18 @@ async def mark_job_failed(job_id: UUID, error: str, *, pool: asyncpg.Pool) -> No
         await conn.execute(query, error, job_id)
 
 
+async def get_last_discover_error(source_id: UUID, *, pool: asyncpg.Pool) -> str | None:
+    """Raison du dernier échec d'énumération d'une source ; None s'il n'y en a pas."""
+    query = """
+        SELECT error FROM scraping_jobs
+        WHERE source_id = $1 AND command = 'discover' AND status = 'failed'
+        ORDER BY created_at DESC
+        LIMIT 1
+    """
+    async with pool.acquire() as conn:
+        return await conn.fetchval(query, source_id)  # type: ignore[no-any-return]
+
+
 async def get_active_job_for_item(
     source_item_id: UUID, command: str, *, pool: asyncpg.Pool
 ) -> bool:

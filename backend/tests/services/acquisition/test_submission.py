@@ -79,17 +79,21 @@ async def test_submit_acquisition_auto_mode_with_filters(pool: asyncpg.Pool) -> 
     assert json.loads(request["filters"]) == {"max_items": 10, "min_duration_s": 300}
 
 
-async def test_submit_acquisition_raises_no_credentials(pool: asyncpg.Pool) -> None:
-    """Aucune credential active pour la plateforme → NO_CREDENTIALS."""
-    with pytest.raises(AcquisitionError) as exc_info:
-        await submit_acquisition(
-            url="https://youtube.com/@clea-ux",
-            submitted_by="claude-web",
-            tenant_id=TENANT_ID,
-            today=date(2026, 7, 5),
-            pool=pool,
-        )
-    assert exc_info.value.code == "NO_CREDENTIALS"
+async def test_submit_acquisition_works_without_an_account(pool: asyncpg.Pool) -> None:
+    """Le compte ne sert qu'aux vidéos restreintes : le public se télécharge sans."""
+    await submit_acquisition(
+        url="https://youtube.com/@clea-ux",
+        submitted_by="claude-web",
+        tenant_id=TENANT_ID,
+        today=date(2026, 7, 5),
+        pool=pool,
+    )
+
+    from role_builder.db_helpers import scraping_jobs
+
+    job = await scraping_jobs.claim_next_pending_job("w", pool=pool)
+    assert job is not None
+    assert job["credentials_id"] is None
 
 
 async def test_submit_acquisition_raises_unsupported_platform(pool: asyncpg.Pool) -> None:

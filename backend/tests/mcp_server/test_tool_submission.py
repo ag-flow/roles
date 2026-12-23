@@ -51,7 +51,7 @@ async def test_submit_acquisition_returns_uniform_error_envelope(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def fake_submit(**kwargs: Any) -> dict[str, Any]:
-        raise AcquisitionError("NO_CREDENTIALS", "no active credential for platform 'youtube'")
+        raise AcquisitionError("UNSUPPORTED_PLATFORM", "unsupported host: 'x'")
 
     monkeypatch.setattr(tool, "_submit_acquisition", fake_submit)
 
@@ -61,8 +61,8 @@ async def test_submit_acquisition_returns_uniform_error_envelope(
 
     assert result == {
         "error": {
-            "code": "NO_CREDENTIALS",
-            "message": "no active credential for platform 'youtube'",
+            "code": "UNSUPPORTED_PLATFORM",
+            "message": "unsupported host: 'x'",
             "details": {},
         }
     }

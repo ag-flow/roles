@@ -15,8 +15,8 @@ import asyncpg
 _INSERT_SQL = """
     INSERT INTO source_items
         (source_id, tenant_id, platform_item_id, title, duration_s,
-         published_at, thumbnail_url, status, description_excerpt, tags)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         published_at, thumbnail_url, status, description_excerpt, tags, url)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
     ON CONFLICT (source_id, platform_item_id) DO NOTHING
 """
 
@@ -30,7 +30,7 @@ async def insert_source_items_bulk(
 ) -> int:
     """Bulk-insert items. Returns the count we attempted to insert.
 
-    Items keys: id (=> platform_item_id), title, duration_s,
+    Items keys: id (=> platform_item_id), url, title, duration_s,
     published_at, thumbnail_url, description_excerpt (optionnel),
     tags (optionnel, list[str]). Status forced to 'pending_download'.
     Idempotent via ON CONFLICT DO NOTHING.
@@ -50,6 +50,7 @@ async def insert_source_items_bulk(
             "pending_download",
             item.get("description_excerpt"),
             item.get("tags"),
+            item.get("url"),
         )
         for item in items
     ]

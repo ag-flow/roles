@@ -27,23 +27,21 @@ open http://<LXC_IP>:3000              # frontend
 
 Workflows GitHub Actions :
 
-- **`test.yml`** — déclenché sur push/PR. 4 jobs en parallèle : backend (pytest + ruff), scraper YouTube (pytest + ruff), worker transcription (pytest + ruff), frontend (vitest + typecheck + lint). ~3-5 min.
-- **`build-app.yml`** — déclenché sur push `main`, `dev` et tags `v*`. Build & push matriciel de 2 images applicatives sur GHCR : `backend-roles` et `frontend-roles`. ~3-5 min.
-- **`build-scrapers.yml`** — déclenché sur push `main` et tags `v*`. Build & push 4 images sur GHCR : `agflow-scraper-{base,youtube,instagram,tiktok}`. ~5-8 min.
+- **`test.yml`** — déclenché sur push/PR. 4 jobs en parallèle : backend (pytest + ruff), téléchargeur (pytest + ruff), worker transcription (pytest + ruff), frontend (vitest + typecheck + lint). ~3-5 min.
+- **`build-app.yml`** — déclenché sur push `main`, `dev` et tags `v*`. Build & push matriciel de 3 images applicatives sur GHCR : `backend-roles`, `frontend-roles` et `downloader-roles`. ~3-5 min.
+- **`check-downloads.yml`** — déclenché quand `docker/downloader/` change. Télécharge une vraie vidéo par plateforme. Ne bloque pas la publication.
+- **`update-yt-dlp.yml`** — chaque lundi, ou à la main. Dernière version de yt-dlp, tests, essai réel sur les trois plateformes ; si tout passe, commit sur `dev` et construction des images, sinon rien ne change et GitHub prévient par mail. **GitHub ne lit l'horaire que sur `main`** : il ne démarre qu'une fois ce fichier fusionné.
 - **`build-workers.yml`** — déclenché sur push `main` et tags `v*`. Build & push matriciel de 2 images worker transcription sur GHCR : `agflow-transcription-worker` (CPU, base `python:3.12-slim`) et `agflow-transcription-worker-cuda` (GPU, base `nvidia/cuda:12.4.0-cudnn-runtime-ubuntu22.04`). ~6-10 min (CUDA plus long).
 
 **Directive** : toutes les images Docker sont buildées sur GitHub Actions, jamais en local. Aucun build sur la machine de dev Windows. Le `docker-compose.yml` pull depuis GHCR par défaut. Pour builder localement (sur LXC pve1 par exemple), copier `docker-compose.override.yml.example` vers `docker-compose.override.yml`.
 
-## Images cumulées (8 au total)
+## Images cumulées (5 au total)
 
 | Image | Workflow | Base | Notes |
 | --- | --- | --- | --- |
 | `backend-roles` | `build-app.yml` | `python:3.12-slim` | FastAPI + asyncpg, healthcheck `/health/` |
 | `frontend-roles` | `build-app.yml` | `node:20-alpine` | Next.js 14, multi-stage prod (`next start`) |
-| `agflow-scraper-base` | `build-scrapers.yml` | `python:3.12-slim` | yt-dlp + ffmpeg, image socle pour les 3 plateformes |
-| `agflow-scraper-youtube` | `build-scrapers.yml` | `agflow-scraper-base` | Découverte + download YouTube |
-| `agflow-scraper-instagram` | `build-scrapers.yml` | `agflow-scraper-base` | Découverte + download Instagram |
-| `agflow-scraper-tiktok` | `build-scrapers.yml` | `agflow-scraper-base` | Découverte + download TikTok |
+| `downloader-roles` | `build-app.yml` | `python:3.12-slim` | yt-dlp + ffmpeg + deno, healthcheck `/health` |
 | `agflow-transcription-worker` | `build-workers.yml` | `python:3.12-slim` | CPU (OpenAI Whisper, Deepgram, AssemblyAI, Speechmatics) |
 | `agflow-transcription-worker-cuda` | `build-workers.yml` | `nvidia/cuda:12.4.0-cudnn-runtime-ubuntu22.04` | GPU (faster-whisper sur RTX 4090 pve2) |
 
@@ -53,7 +51,7 @@ Images publiées sous `ghcr.io/<owner>/<image>:<tag>`. Tags :
 
 - `:sha-<short>` — un par commit
 - `:latest` — dernier push `main`
-- `:dev` — dernier push `dev` (`backend-roles` et `frontend-roles` seulement), stack Komodo `roles-dev` (`deploy/komodo/roles.toml`, Action `deploy-dev`)
+- `:dev` — dernier push `dev` (images de `build-app.yml` seulement), stack Komodo `roles-dev` (`deploy/komodo/roles.toml`, Action `deploy-dev`)
 - `:uat` — dernier push `main` (mêmes images), stack Komodo `roles-uat` (`deploy/komodo/roles-uat.toml`, Action `deploy-uat`)
 - `:vX.Y.Z` — quand un tag `v*` est poussé
 
@@ -79,7 +77,7 @@ GHCR_OWNER=<github-username-lowercase>
 IMAGE_TAG=latest                 # ou sha-XXX, vX.Y.Z
 ```
 
-`IMAGE_TAG` est commun à toutes les images Role Builder (backend, frontend, scrapers, workers). Le compose interne propage cette variable au backend (qui en dérive `SCRAPER_IMAGE_TAG` et `WORKER_IMAGE_TAG` pour ses orchestrateurs).
+`IMAGE_TAG` est commun à toutes les images Role Builder (backend, frontend, downloader). Les workers ont le leur, `WORKER_IMAGE_TAG`.
 
 Si l'image est privée :
 
