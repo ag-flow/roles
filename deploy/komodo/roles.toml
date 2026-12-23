@@ -18,8 +18,10 @@ file_paths = ["docker-compose.yml"]
 environment = """
 IMAGE_TAG = dev
 GHCR_OWNER = ag-flow
-BACKEND_PORT = 8000
-FRONTEND_PORT = 3000
+# Ports du serveur, partagé avec d'autres stacks. Le tunnel Cloudflare de
+# roles.yoops.org vise FRONTEND_PORT.
+BACKEND_PORT = 8410
+FRONTEND_PORT = 3410
 AUDIO_VOLUME_HOST_DIR = /srv/roles/audio
 RESULT_RETENTION_DAYS = 30
 
