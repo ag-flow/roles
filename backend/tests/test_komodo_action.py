@@ -89,6 +89,10 @@ def test_first_delivery_creates_variables_then_the_stack() -> None:
     assert kind == "CreateStack"
     assert params["config"]["server"] == "komodo1"
     assert params["config"]["file_contents"] == ""
+    environment = params["config"]["environment"]
+    assert "POSTGRES_PASSWORD = [[ROLES_POSTGRES_PASSWORD]]\n" in environment
+    assert "IMAGE_TAG = dev\n" in environment
+    assert not [v for v in created.values() if v["value"] in environment]
     assert result["fetched"] == [
         "https://raw.githubusercontent.com/ag-flow/roles/dev/deploy/komodo/roles.toml"
     ]
@@ -118,11 +122,11 @@ def test_log_never_shows_a_secret() -> None:
     "environment",
     [
         "A = [[ROLES_A]]",
-        "# openssl rand -hex 32; id\nA = [[ROLES_A]]",
-        "# openssl rand -hex 4\nA = [[ROLES_A]]",
-        "# openssl rand -hex 32\nA = [[OSSIE_A]]",
-        "# openssl rand -hex 32\nA = x[[ROLES_A]]y",
-        "# openssl rand -hex 32\nA = [[ROLES_A]]\n# fournie\nB = [[ROLES_B]]",
+        "A = [[ROLES_A:RAND-32]]",
+        "A = [[ROLES_A:HEX-4]]",
+        "A = [[OSSIE_A:HEX-32]]",
+        "A = x[[ROLES_A:HEX-32]]y",
+        "A = [[ROLES_A:HEX-32]]\nB = [[ROLES_B:INPUT]]",
     ],
 )
 def test_faulty_environment_is_refused_before_any_write(environment: str) -> None:
@@ -151,3 +155,12 @@ def test_faulty_argument_is_refused_before_any_write(override: dict[str, Any]) -
 
 def test_action_text_is_not_altered_by_komodo_interpolation() -> None:
     assert "[[" not in ACTION
+
+
+def test_variable_used_twice_is_created_once() -> None:
+    twice = "A = [[ROLES_A:HEX-32]]\nB = [[ROLES_A:HEX-32]]"
+
+    result = _run(toml=_with_environment(twice))
+
+    assert result["error"] is None
+    assert [kind for kind, _ in result["writes"]] == ["CreateVariable", "CreateStack"]

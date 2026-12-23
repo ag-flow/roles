@@ -1,10 +1,10 @@
 # Stack `roles` pour Komodo, livrée par l'Action `livrer-stack` (livrer-stack.ts).
 #
-# Ce dépôt est public : aucune valeur secrète ici. `[[NOM]]` est remplacé au
-# déploiement par la variable Komodo de ce nom. La ligne juste au-dessus dit à
-# l'Action comment créer cette variable si elle n'existe pas encore :
-#   # openssl ...   valeur générée dans Komodo, une seule fois
-#   # fournie       valeur non secrète, passée en argument de l'Action
+# Ce dépôt est public : aucune valeur secrète ici. `[[NOM:TYPE]]` désigne une
+# variable Komodo que l'Action crée si elle manque et ne change jamais ensuite :
+#   HEX-n      n octets aléatoires, en hexadécimal
+#   BASE64-n   n octets aléatoires, en base64 url-safe
+#   INPUT      valeur non secrète, passée en argument de l'Action
 
 [[stack]]
 name = "roles"
@@ -26,25 +26,18 @@ AUDIO_VOLUME_HOST_DIR = /srv/roles/audio
 RESULT_RETENTION_DAYS = 30
 
 # URL publique du service, sans / final
-# fournie
-NEXTAUTH_URL = [[ROLES_NEXTAUTH_URL]]
+NEXTAUTH_URL = [[ROLES_NEXTAUTH_URL:INPUT]]
 
 # Durables : la base est créée avec le premier, le second y chiffre les secrets.
-# openssl rand -hex 24
-POSTGRES_PASSWORD = [[ROLES_POSTGRES_PASSWORD]]
-# openssl rand -base64 32 | tr '+/' '-_'
-SECRET_ENCRYPTION_KEY = [[ROLES_SECRET_ENCRYPTION_KEY]]
+POSTGRES_PASSWORD = [[ROLES_POSTGRES_PASSWORD:HEX-24]]
+SECRET_ENCRYPTION_KEY = [[ROLES_SECRET_ENCRYPTION_KEY:BASE64-32]]
 
-# openssl rand -hex 32
-MCP_AUTH_TOKEN = [[ROLES_MCP_AUTH_TOKEN]]
-# openssl rand -hex 32
-NEXTAUTH_SECRET = [[ROLES_NEXTAUTH_SECRET]]
+MCP_AUTH_TOKEN = [[ROLES_MCP_AUTH_TOKEN:HEX-32]]
+NEXTAUTH_SECRET = [[ROLES_NEXTAUTH_SECRET:HEX-32]]
 
 LOCAL_ADMIN_ENABLED = true
 LOCAL_ADMIN_USER = admin
 # Mot de passe du compte admin, à lire dans Komodo, Settings > Variables
-# openssl rand -hex 12
-LOCAL_ADMIN_PASSWORD = [[ROLES_LOCAL_ADMIN_PASSWORD]]
-# openssl rand -hex 32
-LOCAL_ADMIN_SECRET = [[ROLES_LOCAL_ADMIN_SECRET]]
+LOCAL_ADMIN_PASSWORD = [[ROLES_LOCAL_ADMIN_PASSWORD:HEX-12]]
+LOCAL_ADMIN_SECRET = [[ROLES_LOCAL_ADMIN_SECRET:HEX-32]]
 """

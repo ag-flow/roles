@@ -37,4 +37,4 @@ def test_secrets_are_references_never_values() -> None:
     }
 
     assert len(secrets) == 6
-    assert all(re.fullmatch(r"\[\[ROLES_[A-Z_]+\]\]", value) for value in secrets.values())
+    assert all(re.fullmatch(r"\[\[ROLES_[A-Z_]+:(HEX|BASE64)-\d+\]\]", value) for value in secrets.values())
