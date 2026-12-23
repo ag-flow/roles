@@ -17,8 +17,7 @@ file_paths = ["docker-compose.yml"]
 environment = """
 IMAGE_TAG = dev
 GHCR_OWNER = ag-flow
-# Ports du serveur, partagé avec d'autres stacks. Le tunnel Cloudflare de
-# roles.yoops.org vise FRONTEND_PORT.
+# Ports du serveur, partagé avec d'autres stacks.
 BACKEND_PORT = 8410
 FRONTEND_PORT = 3410
 AUDIO_VOLUME_HOST_DIR = /srv/roles/audio
@@ -40,3 +39,9 @@ LOCAL_ADMIN_USER = admin
 LOCAL_ADMIN_PASSWORD = [[ROLES_LOCAL_ADMIN_PASSWORD:HEX-12]]
 LOCAL_ADMIN_SECRET = [[ROLES_LOCAL_ADMIN_SECRET:HEX-32]]
 """
+
+# Adresse publique : l'Action ajoute la route url -> port dans Cloudflare Manager.
+# Sans cette section, le service reste sur le réseau local.
+[stack.public]
+url = "NEXTAUTH_URL"
+port = "FRONTEND_PORT"

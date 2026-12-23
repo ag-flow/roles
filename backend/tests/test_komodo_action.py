@@ -23,26 +23,52 @@ ARGS = {
     "path": "deploy/komodo/roles.toml",
     "values": {"ROLES_NEXTAUTH_URL": "https://roles.example.org"},
 }
+SERVERS = [
+    {"name": "autre", "info": {"address": "https://192.0.2.1:8120"}},
+    {"name": "komodo1", "info": {"address": "https://192.0.2.8:8120"}},
+]
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node absent")
 
 # Même enveloppe que Komodo : script dans une fonction async, trois globales.
 HARNESS = """
 const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
-const writes = [], fetched = [], out = [];
+const writes = [], fetched = [], out = [], events = [];
 const ARGS = input.args;
 const TOML = { parse: () => input.toml };
-const fetch = async (url) => (fetched.push(url), { ok: true, text: async () => "" });
+const reply = (status, body) => ({ ok: status < 400, status, text: async () => "", json: async () => body });
+const setTimeout = (resolve) => resolve();
+const fetch = async (url, options = {}) => {
+  fetched.push(url);
+  if (url.startsWith("https://raw.")) return reply(200);
+  if (!url.includes("/ingress")) {
+    const status = input.answers.length > 1 ? input.answers.shift() : input.answers[0];
+    events.push(["probe", url, status]);
+    if (!status) throw new TypeError("connexion refusée");
+    return reply(status);
+  }
+  if (options.headers.authorization !== "Bearer cle-cloudflare") return reply(401, { detail: "clé" });
+  if (options.method === "POST") {
+    events.push(["route", url, JSON.parse(options.body)]);
+    return reply(input.route_status, { detail: "refus du tunnel" });
+  }
+  return input.rule ? reply(200, input.rule) : reply(404, { detail: "No rule" });
+};
 const console = { log: (line) => out.push(line) };
 const komodo = {
-  read: async (kind) => (kind === "ListVariables" ? input.variables : input.stacks),
+  read: async (kind) =>
+    ({ ListVariables: input.variables, ListStacks: input.stacks, ListServers: input.servers })[kind],
+  execute_and_poll: async (kind, params) => {
+    events.push([kind, params]);
+    return { success: input.deployed };
+  },
   write: async (kind, params) => { writes.push([kind, params]); },
 };
 async function main() {
 %s
 }
 main().then(() => null, (e) => e.message).then((error) =>
-  process.stdout.write(JSON.stringify({ writes, fetched, out, error })));
+  process.stdout.write(JSON.stringify({ writes, fetched, out, events, error })));
 """
 
 
@@ -51,15 +77,25 @@ def _run(
     toml: dict[str, Any] = STACK,
     variables: tuple[str, ...] = (),
     stacks: tuple[dict[str, str], ...] = (),
-    known_value: str = "ancien",
+    known_value: str = "https://ancien.example.org",
     action: str = ACTION,
+    cloudflare_key: str | None = "cle-cloudflare",
+    **world: Any,
 ) -> dict[str, Any]:
     payload = {
         "args": args,
         "toml": toml,
         "variables": [{"name": name, "value": known_value} for name in variables],
         "stacks": list(stacks),
+        "servers": SERVERS,
+        "answers": [200],
+        "rule": None,
+        "route_status": 201,
+        "deployed": True,
+        **world,
     }
+    if cloudflare_key is not None:
+        payload["variables"].append({"name": "CLOUDFLARE_MANAGER_KEY", "value": cloudflare_key})
     done = subprocess.run(
         ["node", "-e", HARNESS % action],
         input=json.dumps(payload),
@@ -98,9 +134,9 @@ def test_first_delivery_creates_variables_then_the_stack() -> None:
     assert "POSTGRES_PASSWORD = [[ROLES_POSTGRES_PASSWORD]]\n" in environment
     assert "IMAGE_TAG = dev\n" in environment
     assert not [v for v in created.values() if v["value"] in environment]
-    assert result["fetched"] == [
+    assert result["fetched"][0] == (
         "https://raw.githubusercontent.com/ag-flow/roles/dev/deploy/komodo/roles.toml"
-    ]
+    )
 
 
 def test_next_delivery_keeps_variables_and_needs_no_value() -> None:
@@ -120,7 +156,7 @@ def test_log_never_shows_a_secret() -> None:
 
     log = "\n".join(result["out"])
     assert "ROLES_POSTGRES_PASSWORD" in log
-    assert not [v for v in _created(result).values() if v["value"] in log]
+    assert not [v for v in _created(result).values() if v["is_secret"] and v["value"] in log]
 
 
 @pytest.mark.parametrize(
@@ -201,7 +237,7 @@ def test_existing_webhook_secret_is_reused() -> None:
     result = _run(variables=("ROLES_WEBHOOK_SECRET",))
 
     assert "ROLES_WEBHOOK_SECRET" not in _created(result)
-    assert result["writes"][-1][1]["config"]["webhook_secret"] == "ancien"
+    assert result["writes"][-1][1]["config"]["webhook_secret"] == "https://ancien.example.org"
 
 
 def test_empty_webhook_secret_is_refused() -> None:
@@ -229,7 +265,8 @@ ARGS_UAT = {
 def test_both_actions_share_the_same_code() -> None:
     marker = "// --- partie commune ---"
 
-    assert ACTION.split(marker)[1] == ACTION_UAT.split(marker)[1]
+    common = ACTION.split(marker)[1].split("// --- propre à dev ---")[0]
+    assert common.strip() == ACTION_UAT.split(marker)[1].strip()
 
 
 def test_uat_creates_its_own_stack_and_variables() -> None:

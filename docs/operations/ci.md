@@ -57,6 +57,8 @@ Images publiées sous `ghcr.io/<owner>/<image>:<tag>`. Tags :
 - `:uat` — dernier push `main` (mêmes images), stack Komodo `roles-uat` (`deploy/komodo/roles-uat.toml`, Action `deploy-uat`)
 - `:vX.Y.Z` — quand un tag `v*` est poussé
 
+L'Action `deploy-dev` déploie aussi la stack et publie son adresse dans Cloudflare Manager (section `[stack.public]` du TOML). Prérequis, une fois : variable Komodo secrète `CLOUDFLARE_MANAGER_KEY` (droits Lire et Ajouter seulement) et champ External Address du serveur. `deploy-uat` ne le fait pas encore.
+
 Une fois les images publiées, `build-app` appelle le webhook de la stack correspondante. Secrets GitHub du dépôt : `KOMODO_URL`, `KOMODO_DEV_WEBHOOK_SECRET` et `KOMODO_UAT_WEBHOOK_SECRET` (valeurs de `ROLES_WEBHOOK_SECRET` et `ROLES_UAT_WEBHOOK_SECRET` dans Komodo). Sans eux, l'appel est sauté avec un avertissement.
 
 Auth : chaque workflow utilise `${{ secrets.GITHUB_TOKEN }}` avec `permissions: packages: write`. Aucun PAT manuel requis pour la publication CI.
