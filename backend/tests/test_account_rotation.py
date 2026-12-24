@@ -171,6 +171,9 @@ async def test_next_download_follows_the_first_free_account(
         (3, "[youtube] v0: Video unavailable. This content isn't available, try again later", True),
         # La plateforme a répondu : le compte n'y est pour rien.
         (3, "cette vidéo n'a pas de son", False),
+        (3, "aucun audio obtenu (vidéo en direct ou indisponible)", False),
+        (3, "aucune vidéo trouvée à cette adresse", False),
+        (3, "ce compte Instagram est introuvable", False),
         (3, "[youtube] v0: Private video. Sign in if you've been granted access", False),
         (3, "[youtube] v0: Video unavailable. This video has been removed", False),
     ],

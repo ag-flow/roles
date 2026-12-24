@@ -179,3 +179,22 @@ async def test_attempts_sent_together_are_checked_one_by_one(
     assert together == 1
     assert sorted(waited) == [0.0, 0.0, 0.0, 0.5, 1.0]
     assert login_throttle._queues == {}
+
+
+def test_long_series_of_failures_keeps_a_bounded_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    from role_builder.auth import login_throttle
+
+    monkeypatch.setattr(login_throttle, "_failed_attempts", {"gael": 5000})
+
+    assert login_throttle._delay("gael") == 8.0
+
+
+def test_invented_names_do_not_fill_the_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    from role_builder.auth import login_throttle
+
+    monkeypatch.setattr(login_throttle, "_failed_attempts", {})
+    monkeypatch.setattr(login_throttle, "_MAX_TRACKED", 3)
+    for name in ("a", "b", "a", "c", "d"):
+        login_throttle.record_failure(name)
+
+    assert login_throttle._failed_attempts == {"a": 2, "c": 1, "d": 1}

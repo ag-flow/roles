@@ -3,6 +3,7 @@
 # ruff: noqa: F811 — les fixtures sont importées puis reçues en paramètre.
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -13,9 +14,11 @@ import pytest
 
 from role_builder.db_helpers.credentials import delete_credential
 from role_builder.db_helpers.scraping_jobs import claim_next_pending_job
+from role_builder.db_helpers.transcription_jobs import fail_items_with_dead_transcription_jobs
 from role_builder.services import scraper_orchestrator
 from role_builder.services.event_handlers import handle_scraper_event
 from role_builder.services.scraper_orchestrator import ScraperOrchestrator
+from role_builder.services.transcription import assemblyai
 from role_builder.services.transcription.transcriber import Transcriber
 from tests.fake_assemblyai import FakeAssemblyAI
 from tests.services.acquisition.conftest import pool  # noqa: F401
@@ -118,6 +121,20 @@ async def test_search_resumed_before_it_stopped_is_not_doubled(
     assert [tuple(row) for row in commands] == [("discover", "done"), ("download", "pending")]
 
 
+@pytest.fixture
+def held(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """Retient la réponse du service jusqu'à `set` : la pause tombe à coup sûr pendant."""
+    release = asyncio.Event()
+    transcribe = assemblyai.transcribe
+
+    async def slow(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        await release.wait()
+        return await transcribe(*args, **kwargs)
+
+    monkeypatch.setattr(assemblyai, "transcribe", slow)
+    return release
+
+
 async def _with_audio(
     client: httpx.AsyncClient, pool: asyncpg.Pool, folder: Path
 ) -> tuple[str, Path]:
@@ -175,7 +192,11 @@ async def test_audio_swept_during_the_pause_is_downloaded_again(
 
 
 async def test_transcription_running_through_the_pause_is_paid_once(
-    client: httpx.AsyncClient, pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path
+    client: httpx.AsyncClient,
+    pool: asyncpg.Pool,
+    remote: FakeAssemblyAI,
+    tmp_path: Path,
+    held: asyncio.Event,
 ) -> None:
     job_id, _ = await _with_audio(client, pool, tmp_path)
     transcriber = Transcriber(pool=pool)
@@ -184,10 +205,109 @@ async def test_transcription_running_through_the_pause_is_paid_once(
     await _pause(client, job_id)
     await _post(client, job_id, "resume")
     await transcriber.start_ready_jobs()
+    held.set()
     await transcriber.wait_running()
 
     assert (await _read(client, job_id))["status"] == "succeeded"
     assert await pool.fetchval("SELECT count(*) FROM transcription_launches") == 1
+
+
+async def test_pause_ends_by_itself_when_the_last_text_arrives(
+    client: httpx.AsyncClient,
+    pool: asyncpg.Pool,
+    remote: FakeAssemblyAI,
+    tmp_path: Path,
+    held: asyncio.Event,
+) -> None:
+    job_id, _ = await _with_audio(client, pool, tmp_path)
+    transcriber = Transcriber(pool=pool)
+    await transcriber.start_ready_jobs()
+    await _pause(client, job_id)
+
+    held.set()
+    await transcriber.wait_running()
+
+    job = await _read(client, job_id)
+    assert (job["status"], job["error"]) == ("succeeded", None)
+
+
+async def test_pause_holds_while_a_video_is_left(
+    client: httpx.AsyncClient,
+    pool: asyncpg.Pool,
+    remote: FakeAssemblyAI,
+    tmp_path: Path,
+    held: asyncio.Event,
+) -> None:
+    job_id, _ = await _with_audio(client, pool, tmp_path)
+    await pool.execute(
+        "INSERT INTO source_items (source_id, tenant_id, platform_item_id, status) "
+        "SELECT source_id, tenant_id, 'reste', 'pending_download' FROM source_items"
+    )
+    transcriber = Transcriber(pool=pool)
+    await transcriber.start_ready_jobs()
+    await _pause(client, job_id)
+
+    held.set()
+    await transcriber.wait_running()
+
+    job = await _read(client, job_id)
+    assert (job["error"], job["counts"]["succeeded"]) == ("CANCELLED", 1)
+
+
+@pytest.mark.parametrize(("key_status", "queued"), [("active", []), ("exhausted", ["v0"])])
+async def test_text_already_asked_for_is_fetched_only_with_the_key_that_paid(
+    client: httpx.AsyncClient,
+    pool: asyncpg.Pool,
+    remote: FakeAssemblyAI,
+    tmp_path: Path,
+    key_status: str,
+    queued: list[str],
+) -> None:
+    job_id, audio = await _with_audio(client, pool, tmp_path)
+    await _pause(client, job_id)
+    audio.unlink()
+    await pool.execute(
+        "UPDATE transcription_jobs SET provider_job_id = 'faite', "
+        "transcription_key_id = (SELECT id FROM user_transcription_keys)"
+    )
+    await pool.execute("UPDATE user_transcription_keys SET status = $1", key_status)
+
+    await _post(client, job_id, "resume")
+
+    assert await _queued(pool) == queued
+
+
+async def test_long_pause_is_not_a_long_wait(
+    client: httpx.AsyncClient, pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path
+) -> None:
+    job_id, _ = await _with_audio(client, pool, tmp_path)
+    await _pause(client, job_id)
+    await pool.execute("UPDATE transcription_jobs SET created_at = now() - interval '36 days'")
+    await _post(client, job_id, "resume")
+
+    transcriber = Transcriber(pool=pool)
+    await transcriber.start_ready_jobs()
+    await transcriber.wait_running()
+
+    assert (await _read(client, job_id))["status"] == "succeeded"
+
+
+async def test_video_retried_before_the_pause_is_not_failed_meanwhile(
+    client: httpx.AsyncClient, pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path
+) -> None:
+    job_id, _ = await _with_audio(client, pool, tmp_path)
+    await pool.execute(
+        "INSERT INTO transcription_jobs "
+        "(source_item_id, tenant_id, audio_path, worker_pool_id, status, created_at) "
+        "SELECT source_item_id, tenant_id, audio_path, worker_pool_id, 'failed', "
+        "now() - interval '1 hour' FROM transcription_jobs"
+    )
+    await _pause(client, job_id)
+
+    assert await fail_items_with_dead_transcription_jobs(pool=pool) == 0
+
+    await _post(client, job_id, "resume")
+    assert (await _read(client, job_id))["videos"][0]["status"] == "in_progress"
 
 
 async def test_job_of_someone_else_cannot_be_resumed(

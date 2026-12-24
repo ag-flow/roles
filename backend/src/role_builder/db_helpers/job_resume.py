@@ -20,10 +20,13 @@ async def db_list_paused_audios(job_id: UUID, *, pool: asyncpg.Pool) -> list[dic
     """Dernière transcription interrompue de chaque vidéo laissée en plan."""
     rows = await pool.fetch(
         f"""
-        SELECT DISTINCT ON (t.source_item_id) t.id, t.audio_path, t.provider_job_id
+        SELECT DISTINCT ON (t.source_item_id) t.id, t.audio_path,
+               t.provider_job_id IS NOT NULL AND k.id IS NOT NULL AS readable
         FROM acquisition_requests r
         JOIN source_items i ON i.source_id = r.source_id
         JOIN transcription_jobs t ON t.source_item_id = i.id AND t.status = 'cancelled'
+        LEFT JOIN user_transcription_keys k ON k.id = t.transcription_key_id
+             AND k.status = 'active' AND k.secret_id IS NOT NULL
         WHERE r.id = $1 AND r.status = 'cancelled' AND {_UNFINISHED}
         ORDER BY t.source_item_id, t.created_at DESC
         """,
@@ -62,6 +65,23 @@ async def db_resume_job(job_id: UUID, *, transcriptions: list[UUID], pool: async
     return True
 
 
+async def db_close_finished_pause(item_id: UUID, *, conn: asyncpg.Connection) -> None:
+    """Lève la pause d'un travail dont la dernière vidéo vient de finir.
+
+    Sinon il resterait annoncé en pause alors qu'il n'a plus rien à reprendre.
+    """
+    await conn.execute(
+        f"""
+        UPDATE acquisition_requests r SET status = 'acquiring', updated_at = now()
+        FROM sources s
+        WHERE s.id = (SELECT source_id FROM source_items WHERE id = $1)
+          AND r.source_id = s.id AND r.status = 'cancelled' AND s.status = 'discovered'
+          AND NOT EXISTS (SELECT 1 FROM source_items i WHERE i.source_id = s.id AND {_UNFINISHED})
+        """,
+        item_id,
+    )
+
+
 async def _search_again(conn: asyncpg.Connection, source_id: UUID) -> None:
     # Une recherche que la pause n'a pas encore arrêtée continue simplement.
     await conn.execute(
@@ -80,12 +100,14 @@ async def _search_again(conn: asyncpg.Connection, source_id: UUID) -> None:
 async def _transcribe_again(conn: asyncpg.Connection, transcriptions: list[UUID]) -> None:
     # `claimed` et non `pending` : une transcription que la pause n'a pas arrêtée
     # serait sinon demandée, et payée, une seconde fois. Celles dont personne ne
-    # s'occupe sont remises en attente par `db_requeue_orphans`.
+    # s'occupe sont remises en attente par `db_requeue_orphans`. `created_at` : une
+    # longue pause ne compte pas dans l'attente que `db_close_hopeless` juge trop longue.
     await conn.execute(
         """
         WITH resumed AS (
             UPDATE transcription_jobs
-            SET status = 'claimed', error = NULL, completed_at = NULL, updated_at = now()
+            SET status = 'claimed', error = NULL, completed_at = NULL,
+                created_at = now(), updated_at = now()
             WHERE id = ANY($1::uuid[]) AND status = 'cancelled'
             RETURNING source_item_id
         )

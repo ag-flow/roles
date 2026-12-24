@@ -7,7 +7,8 @@ import re
 # La plateforme a répondu au sujet de CETTE vidéo : le compte marche. Tout le reste
 # accuse le compte, car un blocage inconnu ferait échouer toute la file.
 _VIDEO_ALONE = re.compile(
-    r"n'a pas de son|cette adresse n'est ni|private video|video is private|video unavailable"
+    r"n'a pas de son|cette adresse n'est ni|aucun audio obtenu|aucune vidéo trouvée"
+    r"|ce compte instagram est introuvable|private video|video is private|video unavailable"
     r"|has been removed|no longer available|members-only|available to this channel's members"
     r"|not available in your country|not made this video available|no video in this post",
     re.IGNORECASE,

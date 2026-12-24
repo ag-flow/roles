@@ -235,16 +235,16 @@ async def update_key_balance(
 
 
 async def increment_spend(key_id: UUID, amount_usd: float, *, pool: asyncpg.Pool) -> float:
-    """UPDATE current_month_spend_usd += amount RETURNING new total."""
+    """Ajoute une dépense et rend le nouveau total ; 0 si la clé vient d'être supprimée."""
     query = (
         "UPDATE user_transcription_keys "
-        "SET current_month_spend_usd = current_month_spend_usd + $2, updated_at = now() "
+        "SET current_month_spend_usd = COALESCE(current_month_spend_usd, 0) + $2, updated_at = now() "
         "WHERE id = $1 "
         "RETURNING current_month_spend_usd"
     )
     async with pool.acquire() as conn:
         result = await conn.fetchval(query, key_id, amount_usd)
-    return float(result)  # type: ignore[arg-type]
+    return float(result or 0)
 
 
 async def db_reset_spend(key_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> bool:

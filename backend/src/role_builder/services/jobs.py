@@ -102,12 +102,12 @@ async def resume_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
 
 
 def _still_usable(audios: list[dict[str, Any]]) -> list[UUID]:
-    # L'audio d'un travail en pause finit par être balayé. Sans lui, une demande
-    # déjà faite se relit encore chez le service qui l'a acceptée.
+    # L'audio d'un travail en pause finit par être balayé. Sans lui, une demande déjà
+    # faite se relit encore chez le service, avec la clé qui l'a payée.
     return [
         audio["id"]
         for audio in audios
-        if audio["provider_job_id"] is not None or Path(audio["audio_path"]).is_file()
+        if audio["readable"] or Path(audio["audio_path"]).is_file()
     ]
 
 

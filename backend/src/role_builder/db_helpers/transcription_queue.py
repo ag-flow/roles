@@ -11,14 +11,15 @@ from uuid import UUID
 
 import asyncpg
 
+from role_builder.db_helpers.job_resume import db_close_finished_pause
+
 # Les clés servent dans l'ordre choisi par la personne : la suivante ne prend le
 # job que si les précédentes sont complètes (workers, rythme, plafond), refusées
 # ou épuisées. Si aucune ne peut le prendre, le job attend.
 # Exception : une demande déjà faite attend la clé qui l'a payée, même au plafond :
 # une autre la paierait une seconde fois.
 # Le plafond compte aussi les transcriptions en cours : il est dépassé d'une vidéo au plus.
-# Les totaux par clé sont calculés une fois, pas pour chaque job en attente : au
-# rythme atteint, toute la file est relue à chaque passage.
+# Les totaux par clé sont calculés une fois : au rythme atteint, toute la file est relue.
 _CLAIM = """
     WITH rate AS (
         SELECT * FROM unnest($1::text[], $2::float8[]) AS r(provider, usd)
@@ -90,8 +91,7 @@ async def db_claim_next(
 ) -> dict[str, Any] | None:
     """Prend la plus ancienne transcription faisable, avec la clé qui la paiera.
 
-    `usd_per_hour` : services utilisables, avec le tarif qui sert à estimer les
-    transcriptions en cours.
+    `usd_per_hour` : services utilisables et leur tarif, pour estimer celles en cours.
     `running` : jobs dont la transcription tourne encore, annulés compris.
     """
     async with pool.acquire() as conn, conn.transaction():
@@ -112,7 +112,7 @@ async def db_claim_next(
 async def db_requeue_orphans(running: list[UUID], *, pool: asyncpg.Pool) -> int:
     """Remet en attente les jobs pris dont personne ne s'occupe plus.
 
-    Après un redémarrage ou une panne de la base. Suppose un seul backend.
+    Suppose un seul backend.
     """
     rows = await pool.fetch(
         """
@@ -239,6 +239,7 @@ async def db_store_result(
             payload,
         )
         await _set_item(conn, job["source_item_id"], "transcribed")
+        await db_close_finished_pause(job["source_item_id"], conn=conn)
     return True
 
 
@@ -276,10 +277,7 @@ async def db_fail(job_id: UUID, *, error: str, pool: asyncpg.Pool) -> None:
 
 
 def _storable(value: Any) -> Any:
-    """Retire ce que PostgreSQL refuse dans un `jsonb`.
-
-    Déjà payé : perdre un caractère illisible vaut mieux que tout rejeter.
-    """
+    """Retire ce que PostgreSQL refuse dans un `jsonb` : le texte est déjà payé."""
     if isinstance(value, dict):
         return {key: _storable(item) for key, item in value.items()}
     if isinstance(value, list):

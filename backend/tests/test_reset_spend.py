@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 import asyncpg
 import pytest
 
+from role_builder.db_helpers.transcription_keys import increment_spend
 from tests.accounts_helpers import FORM, api, configure
 from tests.services.acquisition.conftest import pool  # noqa: F401
 
@@ -41,3 +42,7 @@ async def test_reset_empties_the_spend_of_this_key_only(
     assert refused.status_code == 404
     rows = await pool.fetch("SELECT id, current_month_spend_usd AS spend FROM user_transcription_keys")
     assert {row["id"]: row["spend"] for row in rows} == {key: 0, other_key: 4.5, someone_else: 4.5}
+
+
+async def test_spend_of_a_key_deleted_meanwhile_is_ignored(pool: asyncpg.Pool) -> None:
+    assert await increment_spend(uuid4(), 0.2, pool=pool) == 0

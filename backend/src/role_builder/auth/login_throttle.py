@@ -14,6 +14,8 @@ _THROTTLE_AFTER = 3
 _BASE_DELAY_S = 0.5
 _MAX_DELAY_S = 8.0
 _MAX_WAITING = 5
+# Identifiants suivis : sans plafond, des noms inventés rempliraient la mémoire.
+_MAX_TRACKED = 10_000
 
 
 class TooManyAttemptsError(Exception):
@@ -37,10 +39,12 @@ def _key(username: str) -> str:
 
 
 def _delay(key: str) -> float:
-    count = _failed_attempts.get(key, 0)
-    if count < _THROTTLE_AFTER:
+    extra = _failed_attempts.get(key, 0) - _THROTTLE_AFTER
+    if extra < 0:
         return 0.0
-    return min(_BASE_DELAY_S * 2 ** (count - _THROTTLE_AFTER), _MAX_DELAY_S)
+    # Exposant borné : une longue série d'échecs le ferait déborder, et ce compte ne
+    # pourrait plus se connecter.
+    return min(_BASE_DELAY_S * 2 ** min(extra, 10), _MAX_DELAY_S)
 
 
 @asynccontextmanager
@@ -67,7 +71,10 @@ async def attempt(username: str) -> AsyncIterator[None]:
 
 def record_failure(username: str) -> None:
     key = _key(username)
-    _failed_attempts[key] = _failed_attempts.get(key, 0) + 1
+    # Retiré puis remis : le plus ancien, premier du dictionnaire, est celui qu'on oublie.
+    _failed_attempts[key] = _failed_attempts.pop(key, 0) + 1
+    if len(_failed_attempts) > _MAX_TRACKED:
+        del _failed_attempts[next(iter(_failed_attempts))]
 
 
 def record_success(username: str) -> None:

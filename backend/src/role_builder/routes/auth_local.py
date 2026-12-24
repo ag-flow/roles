@@ -33,8 +33,8 @@ router = APIRouter(dependencies=[Depends(_require_local_auth)])
 
 
 class LocalLoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(max_length=254)
+    password: str = Field(max_length=128)
 
 
 class BootstrapRequest(BaseModel):

@@ -161,6 +161,11 @@ async def fail_items_with_dead_transcription_jobs(*, pool: asyncpg.Pool) -> int:
               WHERE tj2.source_item_id = si.id
                 AND tj2.status IN ('pending', 'claimed', 'processing')
           )
+          -- En pause : la reprise relancera la transcription interrompue.
+          AND NOT EXISTS (
+              SELECT 1 FROM acquisition_requests r
+              WHERE r.source_id = si.source_id AND r.status = 'cancelled'
+          )
     """
     async with pool.acquire() as conn:
         result = await conn.execute(query)
