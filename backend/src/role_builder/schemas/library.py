@@ -20,6 +20,8 @@ class ListedVideo(BaseModel):
     key: UUID | None
     url: str
     title: str | None
+    # Approchée tant que la vidéo n'est pas téléchargée ; None si la plateforme la tait.
+    published_at: datetime | None
     status: LibraryStatus
     error: str | None
 
@@ -61,6 +63,9 @@ class VideoText(BaseModel):
     platform: PlatformName | None = None
     url: str | None = None
     title: str | None = None
+    published_at: datetime | None = None
+    # Légende ou description complète ; donnée même quand il n'y a pas de texte à lire.
+    caption: str | None = None
     language: str | None = None
     text: str | None = None
     expires_at: datetime | None = None

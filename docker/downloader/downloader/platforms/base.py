@@ -20,3 +20,5 @@ class Platform:
     audio_format: str = "ba/b"
     # Options yt-dlp propres à la liste des vidéos d'une chaîne.
     listing_options: tuple[str, ...] = ()
+    # Faux si la liste d'une chaîne ne donne qu'un extrait de la description.
+    listed_captions_complete: bool = True

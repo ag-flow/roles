@@ -13,20 +13,23 @@ from uuid import UUID
 import asyncpg
 
 from role_builder.creators import normalize_creator
+from role_builder.db_helpers.transcription_results import storable
 
 # De la plus récente à la plus ancienne, pour une table nommée `i`. Sans date, l'ordre
 # de la plateforme, qui est celui-là. Sert à l'affichage comme à la file.
 VIDEO_ORDER = "i.published_at DESC NULLS LAST, i.list_rank NULLS LAST, i.id"
 
-# Une vidéo déjà connue ne change que de place et de producteur : la liste complète, reçue
-# en dernier, corrige ce qui a été montré pendant la recherche.
+# Une vidéo déjà connue garde son état : la liste complète, reçue en dernier, ne corrige
+# que ce qui a été montré pendant la recherche.
 _INSERT_SQL = """
     INSERT INTO source_items
         (source_id, tenant_id, platform_item_id, title, duration_s,
-         published_at, thumbnail_url, status, description_excerpt, tags, url, list_rank, creator)
+         published_at, thumbnail_url, status, caption, tags, url, list_rank, creator)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
     ON CONFLICT (source_id, platform_item_id) DO UPDATE SET
-        list_rank = EXCLUDED.list_rank, creator = COALESCE(EXCLUDED.creator, source_items.creator)
+        list_rank = EXCLUDED.list_rank,
+        creator = COALESCE(EXCLUDED.creator, source_items.creator),
+        caption = COALESCE(EXCLUDED.caption, source_items.caption)
 """
 
 
@@ -40,7 +43,7 @@ async def insert_source_items_bulk(
     """Bulk-insert items. Returns the count we attempted to insert.
 
     Items keys: id (=> platform_item_id), url, title, duration_s,
-    published_at, thumbnail_url, description_excerpt (optionnel),
+    published_at, thumbnail_url, caption (optionnel),
     tags (optionnel, list[str]), creator (optionnel). Status forced to 'pending_download'.
     Idempotent. L'ordre de `items` est gardé (`list_rank`).
     """
@@ -52,12 +55,12 @@ async def insert_source_items_bulk(
             source_id,
             tenant_id,
             item["id"],
-            item.get("title"),
+            storable(item.get("title")),
             item.get("duration_s"),
             item.get("published_at"),
             item.get("thumbnail_url"),
             "pending_download",
-            item.get("description_excerpt"),
+            storable(item.get("caption")),
             item.get("tags"),
             item.get("url"),
             rank,
@@ -115,6 +118,38 @@ async def update_source_item_status(
     """
     async with pool.acquire() as conn:
         await conn.execute(query, status, audio_path, error, source_id, platform_item_id)
+
+
+async def db_set_details(
+    source_id: UUID,
+    platform_item_id: str,
+    *,
+    caption: str | None,
+    published_at: datetime | None,
+    creator: str | None,
+    pool: asyncpg.Pool,
+) -> None:
+    """Précise une vidéo d'après sa propre page, sans la déplacer dans les listes.
+
+    Ce qui manque à la page garde sa valeur.
+    """
+    await pool.execute(
+        """
+        UPDATE source_items
+        SET caption = COALESCE($3, caption),
+            exact_published_at = COALESCE($4, exact_published_at),
+            -- Un producteur déjà connu reste : la vidéo quitterait sinon son groupe.
+            creator = COALESCE(
+                creator, (SELECT s.creator FROM sources s WHERE s.id = source_id), $5),
+            updated_at = now()
+        WHERE source_id = $1 AND platform_item_id = $2
+        """,
+        source_id,
+        platform_item_id,
+        storable(caption),
+        published_at,
+        normalize_creator(creator),
+    )
 
 
 async def list_items_by_source(

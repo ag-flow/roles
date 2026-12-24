@@ -113,7 +113,7 @@ async def test_insert_source_items_bulk_uses_executemany(
 async def test_insert_source_items_bulk_accepts_description_and_tags(
     stub_conn: _StubConn, stub_pool: Any
 ) -> None:
-    """description_excerpt/tags (list_discovered enrichi) sont optionnels, propagés si fournis."""
+    """caption/tags (list_discovered enrichi) sont optionnels, propagés si fournis."""
     from role_builder.db_helpers import source_items
 
     source_id = uuid4()
@@ -122,7 +122,7 @@ async def test_insert_source_items_bulk_accepts_description_and_tags(
         {
             "id": "vid-1",
             "title": "T1",
-            "description_excerpt": "Dans cette vidéo…",
+            "caption": "Dans cette vidéo…",
             "tags": ["ux", "interview"],
         },
         {"id": "vid-2", "title": "T2"},  # sans description/tags — doit rester optionnel
@@ -135,7 +135,7 @@ async def test_insert_source_items_bulk_accepts_description_and_tags(
     _, batch = stub_conn.executemany_calls[0]
     assert "Dans cette vidéo…" in batch[0]
     assert ["ux", "interview"] in batch[0]
-    assert None in batch[1]  # description_excerpt absente -> None
+    assert None in batch[1]  # caption absente -> None
 
 
 async def test_update_source_item_status_executes_update(

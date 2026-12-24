@@ -77,7 +77,7 @@ Mêmes travaux, même clé, à l'adresse `https://<site>/mcp`. Quatre outils :
 | `roles__submit_job` | envoie un lien |
 | `roles__get_result` | lit un travail, ou une vidéo, par son id |
 | `roles__list_videos` | liste toutes les vidéos envoyées, par producteur puis par plateforme, avec leur état et leur clé ; 100 par page |
-| `roles__get_results` | lit les textes de plusieurs clés, par blocs de 10 au plus |
+| `roles__get_results` | lit les textes de plusieurs clés, par blocs de 10 au plus, avec la date de publication et la légende complète |
 
 Le producteur est le nom du compte, sans `@` et en minuscules. Le même nom sur deux plateformes est
 tenu pour un seul producteur. Il reste inconnu pour les vidéos seules de YouTube et d'Instagram

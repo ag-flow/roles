@@ -20,7 +20,7 @@ Place = tuple[bool, str, str, float, int, UUID]
 # $1 : la personne. $2 : date avant laquelle un texte n'est plus servi, même si la
 # purge ne l'a pas encore supprimé.
 _VIDEOS = """
-    SELECT i.id AS key, s.platform, COALESCE(i.url, s.url) AS url, i.title,
+    SELECT i.id AS key, s.platform, COALESCE(i.url, s.url) AS url, i.title, i.caption,
            COALESCE(i.creator, s.creator) AS creator,
            CASE WHEN i.status = 'transcribed' THEN
                     CASE WHEN EXISTS (SELECT 1 FROM transcription_results t
@@ -32,7 +32,8 @@ _VIDEOS = """
                 WHEN i.status = 'failed' THEN i.error
                 WHEN r.status = 'cancelled' THEN 'CANCELLED'
                 WHEN r.status = 'failed' THEN 'SEARCH_FAILED' END AS error,
-           i.published_at, i.list_rank, i.id
+           i.published_at, i.list_rank, i.id,
+           COALESCE(i.exact_published_at, i.published_at) AS shown_at
     FROM acquisition_requests r
     JOIN sources s ON s.id = r.source_id
     JOIN source_items i ON i.source_id = r.source_id
@@ -41,14 +42,14 @@ _VIDEOS = """
 
 # Sans eux, une recherche en cours ou échouée passerait pour un travail jamais envoyé.
 _LINKS_WITHOUT_VIDEO = """
-    SELECT NULL::uuid, s.platform, s.url, NULL, s.creator,
+    SELECT NULL::uuid, s.platform, s.url, NULL, NULL, s.creator,
            CASE WHEN r.status = 'discovering' THEN 'in_progress' ELSE 'failed' END,
            CASE WHEN r.status = 'cancelled' THEN 'CANCELLED'
                 WHEN r.status = 'failed' THEN
                     (SELECT j.error FROM scraping_jobs j
                       WHERE j.source_id = s.id AND j.command = 'discover' AND j.status = 'failed'
                       ORDER BY j.created_at DESC LIMIT 1) END,
-           NULL::timestamptz, NULL::integer, r.id
+           NULL::timestamptz, NULL::integer, r.id, NULL::timestamptz
     FROM acquisition_requests r
     JOIN sources s ON s.id = r.source_id
     WHERE r.user_id = $1

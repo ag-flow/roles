@@ -301,3 +301,69 @@ async def test_search_names_the_creator(
     )
 
     assert events[-2]["items"][0]["creator"] == creator
+
+
+SHEET = {"description": "Astuce 1\nAstuce 2", "timestamp": 1766577600, "uploader_id": "@jawed"}
+DETAILS = {
+    "caption": "Astuce 1\nAstuce 2",
+    "published_at": "2025-12-24T12:00:00Z",
+    "creator": "@jawed",
+}
+
+
+@pytest.mark.parametrize(
+    ("end", "outcome"),
+    [
+        ("out('mp3', b'son')", "item_done"),
+        ("sys.exit('ERROR: unable to obtain file audio codec with ffprobe')", "item_failed"),
+    ],
+)
+async def test_download_gives_the_details_of_the_video(
+    fake_yt_dlp: Install, audio_dir: Path, end: str, outcome: str
+) -> None:
+    log = fake_yt_dlp(f"out('info.json', {json.dumps(SHEET).encode()!r}); {end}")
+
+    events = await _run(audio_dir)
+
+    assert (events[-2]["type"], events[-2]["details"]) == (outcome, DETAILS)
+    assert "--write-info-json" in log.read_text().splitlines()
+    assert [path.suffix for path in _files(audio_dir)] in ([], [".mp3"])
+
+
+async def test_unreadable_details_do_not_lose_the_audio(
+    fake_yt_dlp: Install, audio_dir: Path
+) -> None:
+    fake_yt_dlp("out('info.json', b'{'); out('mp3', b'son')")
+
+    events = await _run(audio_dir)
+
+    assert events[-2]["type"] == "item_done"
+    assert "details" not in events[-2]
+
+
+async def test_search_gives_the_details_already_known(
+    fake_yt_dlp: Install, audio_dir: Path
+) -> None:
+    fake_yt_dlp(f"print({json.dumps({'id': 'abc', **SHEET})!r})")
+
+    events = await _run(audio_dir, command="discover")
+
+    assert {name: events[-2]["items"][0][name] for name in DETAILS} == DETAILS
+
+
+@pytest.mark.parametrize(
+    ("platform", "url", "caption"),
+    [
+        # YouTube n'y met qu'un extrait, qui passerait pour la description entière.
+        ("youtube", "https://www.youtube.com/@jawed", None),
+        ("tiktok", "https://www.tiktok.com/@jawed", SHEET["description"]),
+    ],
+)
+async def test_channel_listing_never_gives_a_shortened_caption(
+    fake_yt_dlp: Install, audio_dir: Path, platform: str, url: str, caption: str | None
+) -> None:
+    fake_yt_dlp(f"print({json.dumps({'_type': 'url', 'id': 'abc', **SHEET})!r})")
+
+    events = await _run(audio_dir, command="discover", platform=platform, url=url)
+
+    assert events[-2]["items"][0]["caption"] == caption

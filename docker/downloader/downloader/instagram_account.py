@@ -73,7 +73,8 @@ def parse_videos(stdout: str) -> list[dict[str, Any]]:
 
 
 def _item(video: dict[str, Any]) -> dict[str, Any]:
-    title = (video.get("description") or "").strip().split("\n")[0][:200]
+    caption = (video.get("description") or "").strip()
+    title = caption.split("\n")[0][:200]
     duration = video.get("duration")
     date = str(video.get("date") or "")
     code = video["shortcode"]
@@ -82,6 +83,7 @@ def _item(video: dict[str, Any]) -> dict[str, Any]:
         "id": code[:-_PRIVATE_SUFFIX] if len(code) > _PRIVATE_SUFFIX else code,
         "url": f"https://www.instagram.com/p/{video['post_shortcode']}/",
         "title": title or None,
+        "caption": caption or None,
         "duration_s": int(duration) if duration is not None else None,
         "published_at": f"{date.replace(' ', 'T')}Z" if date else None,
         "thumbnail_url": video.get("display_url"),

@@ -32,6 +32,10 @@ TEXT_BLOCK = 10
 # Le bloc s'arrête avant : au-delà, il remplirait à lui seul la mémoire de travail de
 # l'agent qui lit, ou serait coupé par son client.
 MAX_BLOCK_CHARS = 60_000
+# Rendu pour toute vidéo de la personne, qu'elle ait ou non un texte.
+_KNOWN = (
+    "status", "error", "creator", "platform", "url", "title", "caption",
+)  # fmt: skip
 _PLACE: TypeAdapter[Place] = TypeAdapter(Place)
 
 
@@ -89,7 +93,8 @@ def _by_creator(rows: list[dict[str, Any]]) -> list[CreatorVideos]:
 
 
 def _listed(row: dict[str, Any]) -> ListedVideo:
-    return ListedVideo(**{name: row[name] for name in ListedVideo.model_fields})
+    shown = {**row, "published_at": row["shown_at"]}
+    return ListedVideo(**{name: shown[name] for name in ListedVideo.model_fields})
 
 
 async def read_texts(
@@ -122,7 +127,7 @@ async def read_texts(
 def _text(key: UUID, row: dict[str, Any] | None, *, timestamps: bool) -> VideoText:
     if row is None:
         return VideoText(key=key, status="unknown")
-    known = {name: row[name] for name in ("status", "error", "creator", "platform", "url", "title")}
+    known = {name: row[name] for name in _KNOWN} | {"published_at": row["shown_at"]}
     content = row["content"]
     if content is None:
         return VideoText(key=key, **known)

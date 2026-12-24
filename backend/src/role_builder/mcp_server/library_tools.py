@@ -35,7 +35,7 @@ async def list_videos(
 ) -> dict[str, Any]:
     """Liste les vidéos envoyées par la personne, par producteur puis par plateforme.
 
-    Chaque vidéo porte son adresse, son `status` et sa `key`, à donner à roles__get_results.
+    Chaque vidéo porte son adresse, sa date, son `status` et sa `key`, à donner à roles__get_results.
     `status` : `in_progress`, `succeeded` (texte à lire), `failed` (raison dans `error`,
     `CANCELLED` si le travail est en pause) ou `expired` (texte effacé). Sans `key`, le lien
     n'a encore donné aucune vidéo. `creator` null : producteur inconnu.
@@ -71,8 +71,8 @@ async def get_results(
     """Lit les textes de plusieurs vidéos, par blocs de 10, dans l'ordre des clés.
 
     Pour la suite, redonner les mêmes `keys` avec `next_offset` dans `offset` ; il est null à la
-    fin. Un bloc est plus court quand les textes sont longs. Une vidéo sans texte est rendue avec
-    son `status` seul, `unknown` si la clé n'existe pas, sans gêner les autres.
+    fin. Un bloc est plus court quand les textes sont longs. `caption` est la légende
+    ou la description publiée avec la vidéo. Une vidéo sans texte est rendue avec son `status`, `unknown` si la clé n'existe pas, sans gêner les autres.
     """
     block = await library.read_texts(
         keys,

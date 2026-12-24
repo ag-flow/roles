@@ -15,7 +15,7 @@ from role_builder.config import settings
 from role_builder.db_helpers.scraping_jobs import claim_next_pending_job
 from role_builder.services.event_handlers import handle_scraper_event
 from tests.mcp_server.test_mcp_server import _call, _refusal, _session
-from tests.results_helpers import insert_result
+from tests.results_helpers import TENANT_ID, insert_result
 from tests.test_jobs import CHANNEL, VIDEO, _discover, _set, _submit, client  # noqa: F401
 
 LIST, READ = "roles__list_videos", "roles__get_results"
@@ -356,3 +356,77 @@ async def test_invalid_arguments_are_refused(
 ) -> None:
     async with _session(client) as session:
         assert "validation error" in await _refusal(session, tool, **arguments)
+
+
+async def test_date_and_caption_come_with_the_download(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    """La liste d'une chaîne YouTube n'a qu'une date approchée, et pas de description."""
+    await _submit(client, CHANNEL)
+    await _found(
+        pool,
+        {"id": "v0", "url": "https://youtu.be/v0", "published_at": "2026-01-01T00:00:00Z"},
+        {"id": "v1", "url": "https://youtu.be/v1", "caption": "déjà connue\x00"},
+    )
+    source_id = await pool.fetchval("SELECT id FROM sources")
+    job = {"id": uuid4(), "source_id": source_id, "tenant_id": TENANT_ID}
+    details = {"caption": "Astuce 1", "published_at": "2025-06-01T10:00:00Z", "creator": "@Autre"}
+    await handle_scraper_event(
+        {"type": "item_failed", "item_id": "v0", "error": "pas de son", "details": details},
+        job,
+        pool=pool,
+    )
+    empty = dict.fromkeys(details)
+    await handle_scraper_event(
+        {"type": "item_failed", "item_id": "v1", "error": "x", "details": empty}, job, pool=pool
+    )
+
+    async with _session(client) as session:
+        page = await _call(session, LIST)
+        listed = [v for g in page["creators"] for p in g["platforms"] for v in p["videos"]]
+        read = await _call(session, READ, keys=[v["key"] for v in listed])
+
+    assert [(v["published_at"], v["status"]) for v in listed] == [
+        ("2025-06-01T10:00:00Z", "failed"),
+        (None, "failed"),
+    ]
+    assert [(v["creator"], v["published_at"], v["caption"]) for v in read["videos"]] == [
+        # Un producteur déjà connu reste : la vidéo quitterait sinon son groupe.
+        ("chaine", "2025-06-01T10:00:00Z", "Astuce 1"),
+        ("chaine", None, "déjà connue"),
+    ]
+
+
+async def test_downloads_do_not_move_videos_between_two_pages(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    """La date exacte, connue au téléchargement, ne change pas la place dans la liste."""
+    await _submit(client, CHANNEL)
+    await _found(
+        pool,
+        *(
+            {
+                "id": f"v{n:03}",
+                "url": f"https://youtu.be/v{n:03}",
+                "published_at": f"2026-01-01T00:{59 - n // 60:02}:{59 - n % 60:02}Z",
+            }
+            for n in range(150)
+        ),
+    )
+    source_id = await pool.fetchval("SELECT id FROM sources")
+    job = {"id": uuid4(), "source_id": source_id, "tenant_id": TENANT_ID}
+
+    async with _session(client) as session:
+        first = await _call(session, LIST)
+        for item, date in (("v120", "2026-06-01T00:00:00Z"), ("v010", "2020-01-01T00:00:00Z")):
+            details = {"caption": None, "published_at": date, "creator": "UCabc"}
+            await handle_scraper_event(
+                {"type": "item_failed", "item_id": item, "error": "x", "details": details},
+                job,
+                pool=pool,
+            )
+        second = await _call(session, LIST, cursor=first["next_cursor"])
+
+    videos = second["creators"][0]["platforms"][0]["videos"]
+    assert [v["url"][-4:] for v in videos] == [f"v{n:03}" for n in range(100, 150)]
+    assert videos[20]["published_at"] == "2026-06-01T00:00:00Z"

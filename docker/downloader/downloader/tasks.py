@@ -19,6 +19,7 @@ from typing import Any
 import structlog
 
 from downloader import instagram_account
+from downloader.details import describe
 from downloader.models import TaskRequest
 from downloader.platforms import PLATFORMS
 from downloader.platforms.base import Platform
@@ -202,18 +203,11 @@ def _parse_items(stdout: str, *, platform: Platform) -> list[Event]:
                 "url": entry.get("url" if is_listed else "webpage_url"),
                 "title": entry.get("title"),
                 "duration_s": int(duration) if duration is not None else None,
-                "published_at": _iso_date(entry.get("upload_date")),
                 "thumbnail_url": entry.get("thumbnail"),
-                "creator": next(filter(None, map(entry.get, platform.creator_fields)), None),
+                **describe(entry, platform),
             }
         )
     return items
-
-
-def _iso_date(upload_date: str | None) -> str | None:
-    if not upload_date or len(upload_date) != 8:
-        return None
-    return f"{upload_date[:4]}-{upload_date[4:6]}-{upload_date[6:]}T00:00:00Z"
 
 
 async def _download(request: TaskRequest, audio_dir: Path) -> AsyncIterator[Event]:
@@ -243,6 +237,8 @@ async def _download(request: TaskRequest, audio_dir: Path) -> AsyncIterator[Even
         f"!is_live & id='{request.item_id}'",
         "-f",
         PLATFORMS[request.platform].audio_format,
+        # La fiche de la vidéo : la liste d'une chaîne YouTube n'a ni description ni date exacte.
+        "--write-info-json",
         "-x",
         "--audio-format",
         "mp3",
@@ -254,11 +250,22 @@ async def _download(request: TaskRequest, audio_dir: Path) -> AsyncIterator[Even
     try:
         async for step in _yt_dlp(request, args):
             if isinstance(step, Result):
-                yield _store(request, step, workdir / "audio.mp3", folder)
+                event = _store(request, step, workdir / "audio.mp3", folder)
+                # Même en échec : une vidéo sans son a encore sa légende.
+                yield event | _read_details(workdir / "audio.info.json", request)
             else:
                 yield step
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _read_details(sheet: Path, request: TaskRequest) -> Event:
+    try:
+        entry = json.loads(sheet.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        # Un complément : son absence ne doit pas perdre l'audio obtenu.
+        return {}
+    return {"details": describe(entry, PLATFORMS[request.platform])}
 
 
 def _store(request: TaskRequest, result: Result, produced: Path, folder: Path) -> Event:

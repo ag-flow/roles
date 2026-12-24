@@ -97,6 +97,7 @@ async def test_account_gives_its_videos_and_not_its_photos(
         "id": "AAAAAAAAAAA",
         "url": "https://www.instagram.com/p/AAAAAAAAAAA/",
         "title": "Trois erreurs UX",
+        "caption": "Trois erreurs UX\n#design",
         "duration_s": 61,
         "published_at": "2025-12-24T12:00:00Z",
         "thumbnail_url": "https://cdn.test/i.jpg",

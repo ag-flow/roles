@@ -125,6 +125,17 @@ async def handle_scraper_event(
             )
         return
 
+    if etype in ("item_done", "item_failed") and event.get("details"):
+        details = _normalize_item(event["details"])
+        await si.db_set_details(
+            job["source_id"],
+            event["item_id"],
+            caption=details.get("caption"),
+            published_at=details.get("published_at"),
+            creator=details.get("creator"),
+            pool=pool,
+        )
+
     if etype == "item_done":
         await _handle_item_done(event, job, pool=pool)
         return

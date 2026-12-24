@@ -13,4 +13,5 @@ PLATFORM = Platform(
     # Sans elle, la liste ne porte aucune date. Déduites de « il y a 3 jours », elles
     # suffisent à ranger les vidéos ; YouTube n'en donne pas pour les Shorts.
     listing_options=("--extractor-args", "youtubetab:approximate_date"),
+    listed_captions_complete=False,
 )

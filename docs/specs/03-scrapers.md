@@ -63,8 +63,8 @@ Réponse `200`, `application/x-ndjson`, un événement par ligne :
 {"type": "started", "task_id": "..."}
 {"type": "progress", "item_id": "...", "phase": "running"}
 {"type": "found", "items": [{"id": "...", "url": "..."}]}
-{"type": "discovered", "total": 2, "items": [{"id": "...", "url": "...", "title": "...", "duration_s": 812, "published_at": "...", "thumbnail_url": "...", "creator": "clea_ux"}]}
-{"type": "item_done", "item_id": "...", "audio_path": "...", "metadata": {"size_bytes": 14523412, "format": "mp3"}}
+{"type": "discovered", "total": 2, "items": [{"id": "...", "url": "...", "title": "...", "duration_s": 812, "published_at": "...", "thumbnail_url": "...", "creator": "clea_ux", "caption": "..."}]}
+{"type": "item_done", "item_id": "...", "audio_path": "...", "metadata": {"size_bytes": 14523412, "format": "mp3"}, "details": {"caption": "...", "published_at": "...", "creator": "..."}}
 {"type": "item_failed", "item_id": "...", "error": "cette vidéo n'a pas de son"}
 {"type": "error", "error": "..."}
 {"type": "_exit", "returncode": 0}
@@ -74,6 +74,8 @@ Réponse `200`, `application/x-ndjson`, un événement par ligne :
   tâche pour morte.
 - `found` annonce des vidéos pendant la recherche, par lots, toutes les 2 s au plus. Ce n'est qu'un
   aperçu : `discovered` les redonne toutes et clôt seul la recherche.
+- `details` accompagne `item_done` et `item_failed` quand la page de la vidéo a pu être lue : légende
+  complète, date exacte et compte auteur, que la liste d'une chaîne ne donne pas toujours.
 - `_exit` est **toujours** le dernier événement : `0` réussi, `2` tâche échouée, `3` vidéo échouée.
   Un flux qui s'arrête sans lui est une tâche interrompue.
 - Le fichier final, `{AUDIO_VOLUME_DIR}/{prefix}{item_id}.mp3`, apparaît par renommage : jamais de
