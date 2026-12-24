@@ -48,3 +48,37 @@ async def test_known_links_get_their_creator(pool: asyncpg.Pool) -> None:
 
     rows = await pool.fetch("SELECT url, creator FROM sources")
     assert dict(map(tuple, rows)) == {url: creator for _, url, creator in ADDRESSES}
+
+
+async def test_encoded_names_are_made_readable(pool: asyncpg.Pool) -> None:
+    """La 0029 avait recopié l'adresse telle quelle, et les vidéos en ont hérité."""
+    names = {
+        "cl%c3%a9auxdesigner": "cléauxdesigner",
+        "%c3%89lo": "élo",
+        "clea_ux": "clea_ux",
+        "cléa%20b": "cléa b",
+        "100%": "100%",
+        "a%ff": "a%ff",
+        "a%00b": "a%00b",
+    }
+    for name in names:
+        source_id = await pool.fetchval(
+            "INSERT INTO sources (tenant_id, platform, source_type, url, creator) "
+            "VALUES ($1, 'youtube', 'channel', 'u', $2) RETURNING id",
+            TENANT_ID,
+            name,
+        )
+        await pool.execute(
+            "INSERT INTO source_items (source_id, tenant_id, platform_item_id, status, creator) "
+            "VALUES ($1, $2, 'v', 'transcribed', $3)",
+            source_id,
+            TENANT_ID,
+            name,
+        )
+    sql = (MIGRATIONS_DIR / "0033_readable_creators.sql").read_text(encoding="utf-8")
+    await pool.execute(sql)
+    await pool.execute(sql)
+
+    for table in ("sources", "source_items"):
+        rows = await pool.fetch(f"SELECT creator FROM {table}")
+        assert sorted(row["creator"] for row in rows) == sorted(names.values())
