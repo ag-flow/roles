@@ -85,6 +85,7 @@ class Settings(BaseSettings):
     worker_image_tag: str = "latest"
     ghcr_owner: str = ""
     disable_worker_manager: bool = False
+    disable_transcriber: bool = False
 
     # CORS — origines autorisées (liste séparée par des virgules). Défaut « * »
     # pour le dev ; à restreindre en prod. `allow_credentials` reste désactivé

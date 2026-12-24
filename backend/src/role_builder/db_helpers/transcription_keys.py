@@ -252,14 +252,15 @@ async def increment_spend(key_id: UUID, amount_usd: float, *, pool: asyncpg.Pool
 
 
 async def reset_monthly_spend_all(*, pool: asyncpg.Pool) -> int:
-    """UPDATE SET current_month_spend_usd=0 WHERE current_month_spend_usd > 0.
+    """Remet à zéro les dépenses d'un mois passé ; sans effet si c'est déjà fait.
 
     Retourne le nombre de lignes touchées.
     """
     query = (
         "UPDATE user_transcription_keys "
-        "SET current_month_spend_usd = 0, updated_at = now() "
-        "WHERE current_month_spend_usd > 0"
+        "SET current_month_spend_usd = 0, updated_at = now(), "
+        "spend_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date "
+        "WHERE spend_month < date_trunc('month', now() AT TIME ZONE 'UTC')::date"
     )
     async with pool.acquire() as conn:
         result = await conn.execute(query)

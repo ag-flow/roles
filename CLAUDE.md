@@ -70,14 +70,12 @@ un document docflow par vidéo*.
   sont **facultatifs**. L'audio passe par un **volume mappé sur un chemin local** du host :
   `audio_volume_dir`/`audio_volume_host_dir` (chemins conteneur/host du montage) et la garde
   `audio_orphan_retention_h`/`audio_min_free_gb`/`audio_sweep_interval_min` (`audio_sweeper.py`).
-- **La transcription est TOUJOURS un service distant**, et c'est **l'utilisateur qui choisit
-  lequel** dans son paramétrage. Whisper n'est **jamais** sur la machine : plus de faster-whisper
-  local, plus de GPU, plus de pve2. Conséquence : tout est payant, et c'est la **clé de
-  l'utilisateur** qui paie — son quota est le garde-fou.
-- **Hébergement** : stack Docker compose (Komodo). Seuls les **workers de transcription** supposent
-  encore un Docker du host piloté en **`DOCKER_HOST=ssh://`** — pas de mTLS, pas de socket monté ;
-  la clé SSH est un **secret système** posé dans l'application (portée sans `user_id`,
-  administrateur seulement, **écriture seule**). Non fait, à revoir avec la transcription.
+- **La transcription est TOUJOURS un service distant**, choisi par l'utilisateur, et c'est **sa clé**
+  qui paie : son plafond mensuel est appliqué. Whisper n'est **jamais** sur la machine. Elle est
+  faite par le **backend** (`services/transcription/`, décidé le 2026-12-24), sans conteneur ;
+  **AssemblyAI** est le seul service branché. Sans clé utilisable, la vidéo attend. Le backend doit
+  rester **unique** : un second reprendrait les transcriptions du premier.
+- **Hébergement** : stack Docker compose (Komodo). Plus rien ne pilote le Docker du host.
 - **Un travail a un propriétaire** (`acquisition_requests.user_id`), qui seul le voit en REST. Les
   **clés d'API** personnelles n'ouvrent que `/api/jobs` et `/api/results` (`get_api_caller`) ; toute
   autre route garde `get_current_user`, qui les refuse.

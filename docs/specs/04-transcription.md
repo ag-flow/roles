@@ -1,4 +1,6 @@
 > ℹ️ **Conservée avec adaptations V2 (2026-07-04).** Conservée ; `transcribed` est l'état terminal, plus de chunking.
+> **Depuis le 2026-12-24, seul le format pivot fait foi ici** : la transcription est faite par le
+> backend (cadrage V3, décision 14).
 > Voir `docs/specs/v2/00-fondations-v2.md` et `docs/specs/v2/01-protocole-mcp.md`.
 
 # 04 — Transcription : workers, pools et providers

@@ -42,6 +42,7 @@ from role_builder.routes import (
 from role_builder.services.result_retention import ensure_partitions
 from role_builder.services.scheduler import RoleBuilderScheduler
 from role_builder.services.scraper_orchestrator import ScraperOrchestrator
+from role_builder.services.transcription.transcriber import Transcriber
 from role_builder.services.worker_manager import WorkerManager
 from role_builder.services.ws_relay import ws_relay
 
@@ -150,6 +151,12 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
         )
         log.info("worker_manager.started")
 
+    transcriber_task: asyncio.Task[None] | None = None
+    if not settings.disable_transcriber:
+        transcriber_task = asyncio.create_task(
+            Transcriber(pool=db_pool.pool).run_loop(stop), name="transcriber"
+        )
+
     scheduler: RoleBuilderScheduler | None = None
     if not settings.disable_scheduler:
         scheduler = RoleBuilderScheduler(pool=db_pool.pool)
@@ -164,6 +171,11 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
                 await scheduler.shutdown()
             except Exception:  # noqa: BLE001
                 log.exception("scheduler.shutdown_error")
+        if transcriber_task is not None:
+            try:
+                await transcriber_task
+            except Exception:  # noqa: BLE001 — shutdown best-effort
+                log.exception("transcriber.shutdown_error")
         if orchestrator_task is not None:
             try:
                 await orchestrator_task

@@ -5,6 +5,7 @@ import useSWR from 'swr';
 import { describeError } from '@/lib/api/client';
 import { getJob } from '@/lib/api/jobs';
 import type { Job } from '@/lib/api/jobs';
+import { Transcript } from './Transcript';
 import { describeVideo, REFRESH_MS, STATUS_COLORS, STATUS_LABELS, summarize } from './labels';
 
 function JobVideos({ jobId }: { jobId: string }) {
@@ -30,6 +31,7 @@ function JobVideos({ jobId }: { jobId: string }) {
           <div style={{ color: video.status === 'failed' ? '#b91c1c' : '#6b7280', overflowWrap: 'anywhere' }}>
             {describeVideo(video)}
           </div>
+          {video.status === 'succeeded' && <Transcript videoId={video.id} />}
         </li>
       ))}
     </ul>

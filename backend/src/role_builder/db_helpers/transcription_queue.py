@@ -1,0 +1,240 @@
+"""File des transcriptions : prise, reprise et clôture des `transcription_jobs`.
+
+Chaque changement d'état du job et de sa vidéo tient dans une seule transaction.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+from uuid import UUID
+
+import asyncpg
+
+# La clé retenue est la principale, sinon la plus ancienne ; une clé refusée,
+# épuisée ou au plafond mensuel est écartée. Sans clé utilisable, le job attend.
+# Exception : une demande déjà faite revient à la clé qui l'a payée, même au
+# plafond, sinon une autre clé la paierait une seconde fois.
+# Le plafond compte aussi les transcriptions en cours, pas encore facturées ;
+# il peut donc être dépassé d'une vidéo, pas de plusieurs.
+_CLAIM = """
+    SELECT j.id, j.source_item_id, j.audio_path, j.language, j.attempts,
+           CASE WHEN j.transcription_key_id = k.id THEN j.provider_job_id END AS provider_job_id,
+           k.id AS key_id, k.user_id, k.secret_id, k.provider
+    FROM transcription_jobs j
+    JOIN source_items i ON i.id = j.source_item_id
+    JOIN acquisition_requests r ON r.source_id = i.source_id
+    CROSS JOIN LATERAL (
+        SELECT uk.id, uk.user_id, uk.secret_id, uk.provider, uk.workers_count
+        FROM user_transcription_keys uk
+        CROSS JOIN LATERAL (
+            SELECT j.provider_job_id IS NOT NULL AND j.transcription_key_id = uk.id AS paid
+        ) already
+        WHERE uk.user_id = r.user_id AND uk.status = 'active' AND uk.secret_id IS NOT NULL
+          AND uk.provider = ANY($1::text[])
+          AND (already.paid IS TRUE OR uk.monthly_cap_usd IS NULL
+               OR uk.current_month_spend_usd + (
+                    SELECT COALESCE(sum(COALESCE(ri.duration_s, 3600)), 0) / 3600.0 * $2::float8
+                    FROM transcription_jobs rj JOIN source_items ri ON ri.id = rj.source_item_id
+                    WHERE rj.status = 'claimed' AND rj.transcription_key_id = uk.id
+                  ) < uk.monthly_cap_usd)
+        ORDER BY (already.paid IS TRUE) DESC, uk.is_primary DESC, uk.created_at
+        LIMIT 1
+    ) k
+    WHERE j.status = 'pending'
+      AND r.status <> 'cancelled'
+      AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= now())
+      AND (SELECT count(*) FROM transcription_jobs c
+            WHERE c.status = 'claimed' AND c.transcription_key_id = k.id) < k.workers_count
+    ORDER BY j.priority DESC, j.created_at
+    LIMIT 1
+    FOR UPDATE OF j SKIP LOCKED
+"""
+
+
+async def db_claim_next(
+    providers: list[str], *, usd_per_hour: float, pool: asyncpg.Pool
+) -> dict[str, Any] | None:
+    """Prend la plus ancienne transcription faisable, avec la clé qui la paiera.
+
+    `usd_per_hour` : tarif servant à estimer les transcriptions en cours.
+    """
+    async with pool.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow(_CLAIM, providers, usd_per_hour)
+        if row is None:
+            return None
+        await conn.execute(
+            "UPDATE transcription_jobs SET status = 'claimed', claimed_at = now(), "
+            "transcription_key_id = $2, provider_job_id = $3, updated_at = now() WHERE id = $1",
+            row["id"],
+            row["key_id"],
+            row["provider_job_id"],
+        )
+        await _set_item(conn, row["source_item_id"], "transcribing")
+    return dict(row)
+
+
+async def db_requeue_orphans(running: list[UUID], *, pool: asyncpg.Pool) -> int:
+    """Remet en attente les jobs pris dont personne ne s'occupe plus.
+
+    Après un redémarrage, ou quand la base était injoignable au moment de clore.
+    Suppose un seul backend : un second se verrait retirer ses jobs.
+    """
+    rows = await pool.fetch(
+        """
+        WITH freed AS (
+            UPDATE transcription_jobs SET status = 'pending', updated_at = now()
+            WHERE status = 'claimed' AND NOT (id = ANY($1::uuid[]))
+            RETURNING source_item_id
+        )
+        UPDATE source_items SET status = 'queued_transcription', updated_at = now()
+        WHERE id IN (SELECT source_item_id FROM freed)
+        RETURNING id
+        """,
+        running,
+    )
+    return len(rows)
+
+
+async def db_close_hopeless(*, max_wait_days: int, pool: asyncpg.Pool) -> int:
+    """Clôt les jobs en attente qu'aucune clé ne viendra payer.
+
+    Leur audio n'est jamais balayé tant qu'ils attendent : il finirait par
+    remplir le disque et arrêter les téléchargements de tout le monde.
+    """
+    rows = await pool.fetch(
+        """
+        WITH hopeless AS (
+            SELECT j.id, CASE
+                WHEN r.status = 'cancelled' THEN 'CANCELLED'
+                WHEN r.user_id IS NULL THEN
+                    'aucune clé de transcription : ce travail n''est rattaché à personne'
+                ELSE 'aucune clé de transcription utilisable depuis trop longtemps'
+            END AS reason
+            FROM transcription_jobs j
+            JOIN source_items i ON i.id = j.source_item_id
+            LEFT JOIN acquisition_requests r ON r.source_id = i.source_id
+            WHERE j.status = 'pending'
+              AND (r.user_id IS NULL OR r.status = 'cancelled'
+                   OR j.created_at < now() - make_interval(days => $1))
+        ), closed AS (
+            UPDATE transcription_jobs j
+            SET status = CASE h.reason WHEN 'CANCELLED' THEN 'cancelled' ELSE 'failed' END,
+                error = h.reason, completed_at = now(), updated_at = now()
+            FROM hopeless h WHERE j.id = h.id AND j.status = 'pending'
+            RETURNING j.source_item_id, h.reason
+        )
+        UPDATE source_items i SET status = 'failed', error = c.reason, updated_at = now()
+        FROM closed c WHERE i.id = c.source_item_id
+        RETURNING i.id
+        """,
+        max_wait_days,
+    )
+    return len(rows)
+
+
+async def db_save_provider_job(
+    job_id: UUID, provider_job_id: str | None, *, pool: asyncpg.Pool
+) -> None:
+    await pool.execute(
+        "UPDATE transcription_jobs SET provider_job_id = $2, updated_at = now() WHERE id = $1",
+        job_id,
+        provider_job_id,
+    )
+
+
+async def db_store_result(
+    job_id: UUID, *, content: dict[str, Any], provider: str, cost_usd: float, pool: asyncpg.Pool
+) -> bool:
+    """Écrit le transcript, clôt le job et compte la dépense ; False si annulé entre-temps."""
+    payload = json.dumps(_storable(content), allow_nan=False)
+    async with pool.acquire() as conn, conn.transaction():
+        # Le statut EST la garde d'annulation : un job annulé ne ressuscite pas.
+        job = await conn.fetchrow(
+            "UPDATE transcription_jobs SET status = 'done', provider_used = $2, "
+            "cost_estimate_usd = $3, error = NULL, completed_at = now(), updated_at = now() "
+            "WHERE id = $1 AND status = 'claimed' "
+            "RETURNING source_item_id, tenant_id, transcription_key_id",
+            job_id,
+            provider,
+            cost_usd,
+        )
+        # Dû même annulé : le service distant a fait le travail.
+        await conn.execute(
+            "UPDATE user_transcription_keys "
+            "SET current_month_spend_usd = COALESCE(current_month_spend_usd, 0) + $2, "
+            "updated_at = now() "
+            "WHERE id = (SELECT transcription_key_id FROM transcription_jobs WHERE id = $1)",
+            job_id,
+            cost_usd,
+        )
+        if job is None:
+            return False
+        await conn.execute(
+            "INSERT INTO transcription_results (source_item_id, tenant_id, provider, content) "
+            "VALUES ($1, $2, $3, $4::jsonb)",
+            job["source_item_id"],
+            job["tenant_id"],
+            provider,
+            payload,
+        )
+        await _set_item(conn, job["source_item_id"], "transcribed")
+    return True
+
+
+async def db_release(
+    job_id: UUID, *, error: str, delay_s: int, count_attempt: bool, pool: asyncpg.Pool
+) -> None:
+    """Remet un job en attente, à reprendre après `delay_s`."""
+    async with pool.acquire() as conn, conn.transaction():
+        item_id = await conn.fetchval(
+            "UPDATE transcription_jobs SET status = 'pending', error = $2, "
+            "attempts = attempts + $3, next_attempt_at = now() + make_interval(secs => $4), "
+            "updated_at = now() WHERE id = $1 AND status = 'claimed' RETURNING source_item_id",
+            job_id,
+            error,
+            int(count_attempt),
+            float(delay_s),
+        )
+        if item_id is not None:
+            await _set_item(conn, item_id, "queued_transcription")
+
+
+async def db_fail(job_id: UUID, *, error: str, pool: asyncpg.Pool) -> None:
+    """Échec définitif du job et de sa vidéo ; sans effet s'il a été annulé."""
+    async with pool.acquire() as conn, conn.transaction():
+        item_id = await conn.fetchval(
+            "UPDATE transcription_jobs SET status = 'failed', error = $2, "
+            "completed_at = now(), updated_at = now() "
+            "WHERE id = $1 AND status = 'claimed' RETURNING source_item_id",
+            job_id,
+            error,
+        )
+        if item_id is not None:
+            await _set_item(conn, item_id, "failed", error)
+
+
+def _storable(value: Any) -> Any:
+    """Retire ce que PostgreSQL refuse dans un `jsonb`.
+
+    La transcription est déjà payée : perdre un caractère illisible vaut mieux
+    que tout rejeter.
+    """
+    if isinstance(value, dict):
+        return {key: _storable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_storable(item) for item in value]
+    if isinstance(value, str):
+        return value.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+    return value
+
+
+async def _set_item(
+    conn: asyncpg.Connection, item_id: UUID, status: str, error: str | None = None
+) -> None:
+    await conn.execute(
+        "UPDATE source_items SET status = $2, error = $3, updated_at = now() WHERE id = $1",
+        item_id,
+        status,
+        error,
+    )

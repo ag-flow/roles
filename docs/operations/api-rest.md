@@ -14,6 +14,11 @@ Forme exacte des échanges : `docs/contracts/roles-mcp.openapi.json`.
 3. Suivre `GET /api/jobs/{id}` jusqu'à un `status` autre que `in_progress`.
 4. Lire chaque transcript : `GET /api/results/{id de la vidéo}`.
 
+La transcription est payée par la clé AssemblyAI enregistrée dans « Ma stack › Services de
+transcription ». Sans clé utilisable (absente, refusée, sans crédit ou au plafond mensuel), une
+vidéo reste `in_progress` à l'étape `audio_ready` et repart d'elle-même dès qu'une clé convient. Au bout
+de 35 jours d'attente, elle passe `failed`.
+
 ## Portée d'une clé
 
 - Elle agit au nom de la personne qui l'a créée : ses travaux, son compte de plateforme, ses résultats.

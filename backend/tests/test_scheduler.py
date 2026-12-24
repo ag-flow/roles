@@ -14,7 +14,7 @@ class _FakeAsyncIOScheduler:
         self._jobs: dict[str, Any] = {}
         self._running = False
 
-    def add_job(self, func: Any, trigger: Any, *, id: str, replace_existing: bool = False) -> None:
+    def add_job(self, func: Any, trigger: Any, *, id: str, next_run_time: Any = None, replace_existing: bool = False) -> None:
         self._jobs[id] = {"func": func, "trigger": trigger}
 
     def start(self) -> None:

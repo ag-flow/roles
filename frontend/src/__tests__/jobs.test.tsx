@@ -17,12 +17,17 @@ const calls: { method: string; url: string; body: unknown }[] = [];
 let jobs: Job[] = [];
 let videos: unknown[] = [];
 let refusal: unknown = null;
+const KEY = { id: 'k1', provider: 'assemblyai', status: 'active', monthly_cap_usd: null, current_month_spend_usd: 0 };
+let keys: unknown[] = [];
+let segments: { text: string }[] = [];
 
 beforeEach(() => {
   calls.length = 0;
   jobs = [];
   videos = [VIDEO];
   refusal = null;
+  keys = [KEY];
+  segments = [{ text: 'Bonjour à tous.' }, { text: ' Bienvenue.' }];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
     calls.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : undefined });
@@ -30,6 +35,10 @@ beforeEach(() => {
       if (refusal) return Response.json({ detail: refusal }, { status: 400 });
       jobs = [JOB, ...jobs];
       return Response.json(JOB, { status: 202 });
+    }
+    if (url === '/api/transcription-keys') return Response.json(keys);
+    if (url === '/api/results/v1') {
+      return Response.json({ status: 'succeeded', result: { segments }, expires_at: '2027-01-23T10:00:00Z' });
     }
     if (url === '/api/jobs') return Response.json(jobs);
     return Response.json({ ...jobs.find((j) => url.endsWith(j.id)), videos });
@@ -104,5 +113,51 @@ describe('Travaux', () => {
     open();
 
     expect(await screen.findByText(/Recherche des vidéos/)).toBeInTheDocument();
+  });
+
+  it('affiche le texte d’une vidéo transcrite, à la demande', async () => {
+    jobs = [{ ...JOB, status: 'succeeded' }];
+    videos = [{ ...VIDEO, status: 'succeeded', step: null }];
+    open();
+    const read = await screen.findByRole('button', { name: 'Lire le texte' });
+    expect(calls.some((c) => c.url === '/api/results/v1')).toBe(false);
+
+    fireEvent.click(read);
+
+    expect(await screen.findByText('Bonjour à tous. Bienvenue.')).toBeInTheDocument();
+    expect(screen.getByText(/Disponible jusqu’au 23\/01\/2027/)).toBeInTheDocument();
+  });
+
+  it('dit qu’une vidéo transcrite ne contient aucune parole', async () => {
+    jobs = [{ ...JOB, status: 'succeeded' }];
+    videos = [{ ...VIDEO, status: 'succeeded', step: null }];
+    segments = [];
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Lire le texte' }));
+
+    expect(await screen.findByText('Aucune parole détectée.')).toBeInTheDocument();
+  });
+
+  it.each([
+    [[], /Aucune clé AssemblyAI enregistrée/],
+    [[{ ...KEY, provider: 'deepgram' }], /Aucune clé AssemblyAI enregistrée/],
+    [[{ ...KEY, status: 'invalid' }], /clé AssemblyAI est refusée/],
+    [[{ ...KEY, status: 'exhausted' }], /plus de crédit/],
+    [[{ ...KEY, monthly_cap_usd: 5, current_month_spend_usd: 5 }], /plafond mensuel/],
+  ])('prévient qu’aucune clé ne peut servir (%#)', async (saved, message) => {
+    keys = saved;
+    open();
+
+    expect(await screen.findByRole('status')).toHaveTextContent(message);
+    expect(screen.getByRole('link', { name: 'Gérer les clés' })).toHaveAttribute('href', '/my-stack/transcription-services');
+  });
+
+  it('ne prévient de rien quand une clé est utilisable', async () => {
+    keys = [{ ...KEY, status: 'invalid' }, { ...KEY, id: 'k2' }];
+    open();
+    await screen.findByText(/Aucun travail/);
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/transcription-keys')).toBe(true));
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

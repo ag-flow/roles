@@ -20,7 +20,7 @@ from role_builder.services.result_retention import ensure_partitions, purge_expi
 log = structlog.get_logger(__name__)
 
 _BALANCE_POLL_INTERVAL_HOURS = 1
-_RESET_SPEND_DAY = 1
+_RESET_SPEND_INTERVAL_HOURS = 1
 _CLEANUP_HOUR = 3
 _PARTITIONS_HOUR = 3
 _PARTITIONS_MINUTE = 30
@@ -50,7 +50,10 @@ class RoleBuilderScheduler:
         )
         self._scheduler.add_job(
             self._reset_monthly_spend,
-            CronTrigger(day=_RESET_SPEND_DAY, hour=0, minute=0),
+            # Dès le démarrage puis chaque heure, et non le 1er à minuit : un
+            # backend arrêté à cet instant manquerait la remise à zéro.
+            IntervalTrigger(hours=_RESET_SPEND_INTERVAL_HOURS),
+            next_run_time=dt.datetime.now(dt.UTC),
             id="reset_monthly_spend",
             replace_existing=True,
         )
@@ -99,7 +102,8 @@ class RoleBuilderScheduler:
     async def _reset_monthly_spend(self) -> None:
         try:
             count = await keys_helper.reset_monthly_spend_all(pool=self._pool)
-            log.info("scheduler.reset_monthly_spend_completed", reset_count=count)
+            if count:
+                log.info("scheduler.reset_monthly_spend_completed", reset_count=count)
         except Exception:
             log.exception("scheduler.reset_monthly_spend_failed")
 

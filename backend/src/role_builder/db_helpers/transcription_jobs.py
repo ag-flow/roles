@@ -21,7 +21,11 @@ _INSERT_SQL = """
     INSERT INTO transcription_jobs
         (source_item_id, tenant_id, audio_path, language,
          worker_pool_id, status, priority)
-    VALUES ($1, $2, $3, $4, $5, 'pending', $6)
+    SELECT $1::uuid, $2::uuid, $3::text, $4::text, $5::text, 'pending', $6::integer
+    WHERE NOT EXISTS (
+        SELECT 1 FROM transcription_jobs
+        WHERE source_item_id = $1::uuid AND status IN ('pending', 'claimed', 'done')
+    )
     RETURNING id
 """
 
@@ -35,8 +39,12 @@ async def insert_job(
     worker_pool_id: str,
     priority: int = 0,
     pool: asyncpg.Pool,
-) -> UUID:
-    """Insert un transcription_job pending et retourne l'id généré."""
+) -> UUID | None:
+    """Insère un job en attente ; None si la vidéo en a déjà un, en cours ou réussi.
+
+    Un téléchargement interrompu après coup est rejoué : un second job ferait
+    payer la transcription deux fois.
+    """
     async with pool.acquire() as conn:
         new_id = await conn.fetchval(
             _INSERT_SQL,
@@ -48,6 +56,23 @@ async def insert_job(
             priority,
         )
     return new_id  # type: ignore[no-any-return]
+
+
+async def db_align_item_with_job(source_item_id: UUID, *, pool: asyncpg.Pool) -> None:
+    """Rend à la vidéo l'état de son job, qu'un téléchargement rejoué a pu masquer."""
+    await pool.execute(
+        """
+        UPDATE source_items i
+        SET status = CASE j.status WHEN 'done' THEN 'transcribed'
+                                   WHEN 'claimed' THEN 'transcribing'
+                                   ELSE 'queued_transcription' END,
+            error = NULL, updated_at = now()
+        FROM transcription_jobs j
+        WHERE i.id = $1 AND j.source_item_id = i.id
+          AND j.status IN ('pending', 'claimed', 'done')
+        """,
+        source_item_id,
+    )
 
 
 async def has_job_for_item(source_item_id: UUID, *, pool: asyncpg.Pool) -> bool:

@@ -175,7 +175,7 @@ async def _handle_item_done(
         )
         return
 
-    await tj.insert_job(
+    transcription_job_id = await tj.insert_job(
         source_item_id=item_row["id"],
         tenant_id=item_row.get("tenant_id") or job["tenant_id"],
         audio_path=audio_path,
@@ -184,6 +184,10 @@ async def _handle_item_done(
         priority=int(event.get("priority", 0) or 0),
         pool=pool,
     )
+    if transcription_job_id is None:
+        log.info("scraper.transcription_job_kept", source_item_id=str(item_row["id"]))
+        await tj.db_align_item_with_job(item_row["id"], pool=pool)
+        return
     log.info(
         "scraper.transcription_job_queued",
         job_id=str(job["id"]),

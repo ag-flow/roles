@@ -58,6 +58,7 @@ def client(stubbed_env: None, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(_settings, "disable_ws_relay", True, raising=False)
     monkeypatch.setattr(_settings, "disable_worker_manager", True, raising=False)
     monkeypatch.setattr(_settings, "disable_scheduler", True, raising=False)
+    monkeypatch.setattr(_settings, "disable_transcriber", True, raising=False)
     monkeypatch.setattr(_settings, "disable_auth", True, raising=False)
     # Les comptes locaux exigent une vraie base (cf. test_accounts_*) : un test
     # qui réactive l'authentification ici éprouve le seul mode Keycloak.

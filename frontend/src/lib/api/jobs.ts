@@ -29,6 +29,16 @@ export interface JobDetail extends Job {
   videos: JobVideo[];
 }
 
+export interface VideoResult {
+  status: VideoStatus;
+  result: { segments: { text: string }[] } | null;
+  expires_at: string | null;
+}
+
+export async function getResult(videoId: string): Promise<VideoResult> {
+  return api<VideoResult>(`/api/results/${videoId}`);
+}
+
 export async function listJobs(): Promise<Job[]> {
   return api<Job[]>('/api/jobs');
 }

@@ -199,6 +199,13 @@ c'est la **clé de l'utilisateur** qui paie. Le quota et le crédit de cet utili
 donc la limite naturelle — le dispositif `user_transcription_keys` / wallets / `credit_monitor`
 existant cesse d'être accessoire et devient central.
 
+> **Livré le 2026-12-24 avec AssemblyAI, seul service branché.** L'appel est fait par le backend
+> (`services/transcription/`) et non par un conteneur : ce n'est qu'une requête web, et la clé ne
+> quitte plus le backend. Les décisions 11 et 12 n'ont donc plus d'objet. Le plafond mensuel d'une
+> clé est appliqué (dépassable d'une vidéo au plus), son « nombre de workers » borne les transcriptions simultanées, et un
+> redémarrage reprend la demande en cours sans la repayer. Suppose **un seul backend**.
+> L'ancien conteneur `docker/transcription-worker` reste dans le dépôt, sans être lancé.
+
 Ordre de grandeur, pour mémoire : une chaîne de trois cents vidéos d'une heure coûte **~108 $**
 chez OpenAI Whisper, **~78 $** chez Deepgram.
 
@@ -307,7 +314,7 @@ La réponse change tout ce qui vient ensuite, y compris le sort des trois epics 
 | **Le veilleur** | après combien de temps un travail pris est-il déclaré mort, et le rejoue-t-on ou l'échoue-t-on ? |
 | **MCP et REST** | le même contrat exposé deux fois, ou deux surfaces distinctes ? Deux contrats à publier, deux modèles d'authentification |
 | **Le pooling polymorphe** | une seule API qui rend deux formes selon la nature de l'id est une source classique de bugs côté client : champ discriminant, ou deux routes ? |
-| **Le repli quand l'utilisateur n'a pas de clé** | toute transcription est payante depuis la décision 14. Le pool `shared_default` existait avec des clés admin — « pas de clés user = pas de coût ». Qui paie désormais : personne (pas de clé = pas de service), ou l'administrateur ? |
+| ~~**Le repli quand l'utilisateur n'a pas de clé**~~ | **Réglé le 2026-12-24 : la vidéo attend une clé**, personne ne paie à sa place. Reste ouvert pour les travaux envoyés en MCP, qui n'ont pas de propriétaire : ils sont clos en échec, avec cette raison. Avant : toute transcription est payante depuis la décision 14. Le pool `shared_default` existait avec des clés admin — « pas de clés user = pas de coût ». Qui paie désormais : personne (pas de clé = pas de service), ou l'administrateur ? |
 
 ## Ce que ce cadrage ne décide pas
 

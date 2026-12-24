@@ -146,3 +146,32 @@ async def test_item_done_event_persists_audio_path(pool: asyncpg.Pool) -> None:
     assert job_row is not None
     assert job_row["audio_path"] == audio_path
     assert job_row["worker_pool_id"] == "shared_default"
+
+
+@pytest.mark.parametrize(
+    ("first_job", "count", "video"),
+    [
+        ("pending", 1, "queued_transcription"),
+        ("claimed", 1, "transcribing"),
+        ("done", 1, "transcribed"),
+        ("failed", 2, "queued_transcription"),
+        ("cancelled", 2, "queued_transcription"),
+    ],
+)
+async def test_replayed_download_does_not_pay_a_second_transcription(
+    pool: asyncpg.Pool, first_job: str, count: int, video: str
+) -> None:
+    from role_builder.services import event_handlers
+
+    source_id, item_id = await _insert_source_and_item(pool, "vid")
+    job = {"id": uuid.uuid4(), "source_id": source_id, "tenant_id": TENANT_ID}
+    event = {"type": "item_done", "item_id": "vid", "audio_path": "/mnt/corpus-audio/vid.mp3"}
+    await event_handlers.handle_scraper_event(event, job, pool=pool)
+    await pool.execute("UPDATE transcription_jobs SET status = $1", first_job)
+    await pool.execute("UPDATE source_items SET status = 'failed', error = 'interrompu'")
+
+    await event_handlers.handle_scraper_event(event, job, pool=pool)
+
+    assert await pool.fetchval("SELECT count(*) FROM transcription_jobs") == count
+    row = await pool.fetchrow("SELECT status, error FROM source_items WHERE id = $1", item_id)
+    assert row["status"] == video

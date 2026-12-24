@@ -7,6 +7,7 @@ import useSWR from 'swr';
 import { describeError } from '@/lib/api/client';
 import { listJobs, submitJob } from '@/lib/api/jobs';
 import { JobRow } from './JobRow';
+import { MissingKeyNotice } from './MissingKeyNotice';
 import { REFRESH_MS } from './labels';
 
 export default function JobsPage() {
@@ -67,6 +68,8 @@ export default function JobsPage() {
         </div>
         {refusal && <p role="alert" style={{ margin: '8px 0 0', color: '#b91c1c', fontSize: 13 }}>{refusal}</p>}
       </form>
+
+      <MissingKeyNotice />
 
       {error && <p style={{ color: '#b91c1c' }}>{describeError(error)}</p>}
       {!jobs && !error && <p style={{ color: '#6b7280' }}>Chargement…</p>}

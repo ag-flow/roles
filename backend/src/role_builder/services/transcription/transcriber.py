@@ -1,0 +1,183 @@
+"""Transcrit les audios en attente, avec la clé de la personne qui a soumis le travail.
+
+Dans le backend et non dans un conteneur : ce n'est qu'un appel web, et le
+backend a déjà la base, l'audio et les clés chiffrées, qui n'en sortent donc pas.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import asyncpg
+import structlog
+
+from role_builder.config import settings
+from role_builder.db_helpers import transcription_keys as keys
+from role_builder.db_helpers import transcription_queue as queue
+from role_builder.services.secret_store import get_secret_store
+from role_builder.services.transcription import assemblyai
+from role_builder.services.transcription.errors import (
+    KeyExhaustedError,
+    KeyRefusedError,
+    KeyUnreadableError,
+    ProviderJobLostError,
+    ProviderUnavailableError,
+    TranscriptionFailedError,
+)
+
+log = structlog.get_logger(__name__)
+
+PROVIDERS = {assemblyai.NAME: assemblyai}
+IDLE_S = 2.0
+# Attentes de 1, 2, 4, 8 et 16 minutes : une demi-heure de panne est absorbée.
+MAX_ATTEMPTS = 6
+_FIRST_DELAY_S = 60
+_UNREADABLE_KEY_DELAY_S = 300
+# Plus d'un mois : une clé au plafond redevient utilisable le mois suivant.
+MAX_WAIT_DAYS = 35
+_USD_PER_HOUR = max(provider.MAX_USD_PER_HOUR for provider in PROVIDERS.values())
+
+
+class Transcriber:
+    """Une instance par backend, qui doit rester unique (cf. `db_requeue_orphans`)."""
+
+    def __init__(self, *, pool: asyncpg.Pool) -> None:
+        self._pool = pool
+        self._running: dict[UUID, asyncio.Task[None]] = {}
+
+    async def run_loop(self, stop: asyncio.Event) -> None:
+        log.info("transcriber.loop_start")
+        try:
+            while not stop.is_set():
+                try:
+                    await self.start_ready_jobs()
+                except Exception:  # noqa: BLE001 — la boucle survit à une base absente
+                    log.exception("transcriber.loop_error")
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=IDLE_S)
+                except TimeoutError:
+                    continue
+        finally:
+            # Interrompues sans attendre : elles reprennent au prochain
+            # démarrage, là où elles en étaient chez le service distant.
+            for task in list(self._running.values()):
+                task.cancel()
+            await asyncio.gather(*self._running.values(), return_exceptions=True)
+            log.info("transcriber.loop_stop")
+
+    async def start_ready_jobs(self) -> None:
+        orphans = await queue.db_requeue_orphans(list(self._running), pool=self._pool)
+        if orphans:
+            log.warning("transcriber.jobs_recovered", count=orphans)
+        closed = await queue.db_close_hopeless(max_wait_days=MAX_WAIT_DAYS, pool=self._pool)
+        if closed:
+            log.warning("transcriber.hopeless_jobs_closed", count=closed)
+        while job := await queue.db_claim_next(
+            list(PROVIDERS), usd_per_hour=_USD_PER_HOUR, pool=self._pool
+        ):
+            task = asyncio.create_task(self._run(job))
+            self._running[job["id"]] = task
+            task.add_done_callback(lambda _, job_id=job["id"]: self._running.pop(job_id, None))
+
+    async def wait_running(self) -> None:
+        await asyncio.gather(*self._running.values())
+
+    async def _run(self, job: dict[str, Any]) -> None:
+        try:
+            await self._transcribe_or_release(job)
+        except Exception:  # noqa: BLE001
+            log.exception("transcriber.job_error", job_id=str(job["id"]))
+            # Compté comme un essai : remis en attente sans limite, un défaut
+            # du code repartirait en boucle. Si la base est tombée, ceci échoue
+            # aussi et `db_requeue_orphans` reprendra le job.
+            await self._retry_later(job, "erreur interne pendant la transcription")
+
+    async def _transcribe_or_release(self, job: dict[str, Any]) -> None:
+        try:
+            await self._transcribe(job)
+        except KeyRefusedError as exc:
+            mark = keys.mark_exhausted if isinstance(exc, KeyExhaustedError) else keys.mark_invalid
+            await mark(job["key_id"], pool=self._pool)
+            log.warning("transcriber.key_refused", key_id=str(job["key_id"]), reason=str(exc))
+            await queue.db_release(
+                job["id"], error=str(exc), delay_s=0, count_attempt=False, pool=self._pool
+            )
+        except KeyUnreadableError as exc:
+            # Coffre injoignable : les vidéos n'y sont pour rien, aucune n'échoue.
+            log.warning("transcriber.key_unreadable", key_id=str(job["key_id"]))
+            await queue.db_release(
+                job["id"],
+                error=str(exc),
+                delay_s=_UNREADABLE_KEY_DELAY_S,
+                count_attempt=False,
+                pool=self._pool,
+            )
+        except ProviderUnavailableError as exc:
+            if isinstance(exc, ProviderJobLostError):
+                await queue.db_save_provider_job(job["id"], None, pool=self._pool)
+            await self._retry_later(job, str(exc))
+        except TranscriptionFailedError as exc:
+            await self._fail(job, str(exc))
+
+    async def _transcribe(self, job: dict[str, Any]) -> None:
+        provider = PROVIDERS[job["provider"]]
+        audio = _audio_file(job["audio_path"])
+        if job["provider_job_id"] is None and not await asyncio.to_thread(audio.is_file):
+            raise TranscriptionFailedError("l'audio n'est plus sur le serveur")
+        api_key = await get_secret_store().read_secret_by_id(
+            secret_id=job["secret_id"], user_id=job["user_id"], pool=self._pool
+        )
+        if not api_key:
+            raise KeyUnreadableError("clé de transcription illisible")
+
+        async def save(provider_job_id: str) -> None:
+            await queue.db_save_provider_job(job["id"], provider_job_id, pool=self._pool)
+
+        content = await provider.transcribe(
+            audio,
+            api_key=api_key,
+            language=job["language"],
+            provider_job_id=job["provider_job_id"],
+            on_started=save,
+        )
+        cost = provider.cost_usd(content)
+        content["metadata"]["cost_estimate_usd"] = cost
+        stored = await queue.db_store_result(
+            job["id"], content=content, provider=job["provider"], cost_usd=cost, pool=self._pool
+        )
+        log.info(
+            "transcriber.job_done" if stored else "transcriber.cancelled_result_dropped",
+            job_id=str(job["id"]),
+            duration_s=content["duration_s"],
+            cost_usd=round(cost, 4),
+        )
+        # Seulement après l'écriture : un échec plus haut doit retrouver l'audio.
+        await asyncio.to_thread(audio.unlink, missing_ok=True)
+
+    async def _retry_later(self, job: dict[str, Any], reason: str) -> None:
+        if job["attempts"] + 1 >= MAX_ATTEMPTS:
+            await self._fail(job, reason)
+            return
+        delay_s = _FIRST_DELAY_S * 2 ** job["attempts"]
+        log.warning(
+            "transcriber.retry_later", job_id=str(job["id"]), reason=reason, delay_s=delay_s
+        )
+        await queue.db_release(
+            job["id"], error=reason, delay_s=delay_s, count_attempt=True, pool=self._pool
+        )
+
+    async def _fail(self, job: dict[str, Any], reason: str) -> None:
+        log.warning("transcriber.job_failed", job_id=str(job["id"]), reason=reason)
+        await queue.db_fail(job["id"], error=reason, pool=self._pool)
+
+
+def _audio_file(path: str) -> Path:
+    # Le fichier est envoyé à un tiers puis supprimé : hors du volume audio, un
+    # chemin inattendu ferait sortir ou disparaître autre chose.
+    audio = Path(path)
+    if ".." in audio.parts or not audio.is_relative_to(settings.audio_volume_dir):
+        raise TranscriptionFailedError("chemin audio hors du volume")
+    return audio
