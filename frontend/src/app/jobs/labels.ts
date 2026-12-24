@@ -1,4 +1,4 @@
-import type { Job, JobStatus, JobVideo, VideoStep } from '@/lib/api/jobs';
+import type { Job, JobStatus, JobVideo, VideoStatus, VideoStep } from '@/lib/api/jobs';
 
 export const REFRESH_MS = 5000;
 
@@ -13,6 +13,12 @@ export const STATUS_COLORS: Record<JobStatus, string> = {
   in_progress: '#1d4ed8',
   succeeded: '#15803d',
   completed_with_failures: '#b45309',
+  failed: '#b91c1c',
+};
+
+export const VIDEO_COLORS: Record<VideoStatus, string> = {
+  in_progress: '#6b7280',
+  succeeded: '#15803d',
   failed: '#b91c1c',
 };
 

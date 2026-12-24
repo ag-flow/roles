@@ -6,8 +6,8 @@ import { describeError } from '@/lib/api/client';
 import { getJob } from '@/lib/api/jobs';
 import type { Job } from '@/lib/api/jobs';
 import { JobActions } from './JobActions';
-import { Transcript } from './Transcript';
-import { describeVideo, REFRESH_MS, STATUS_COLORS, STATUS_LABELS, summarize } from './labels';
+import { VideoCard } from './VideoCard';
+import { REFRESH_MS, STATUS_COLORS, STATUS_LABELS, summarize } from './labels';
 
 function JobVideos({ jobId }: { jobId: string }) {
   const { data, error } = useSWR(['job', jobId], () => getJob(jobId), {
@@ -19,22 +19,16 @@ function JobVideos({ jobId }: { jobId: string }) {
   if (data.videos.length === 0) return null;
 
   return (
-    <ul style={{ margin: '10px 0 0', padding: 0, listStyle: 'none', maxHeight: 420, overflowY: 'auto' }}>
-      {data.videos.map((video) => (
-        <li key={video.id} style={{ padding: '6px 0', borderTop: '1px solid #f3f4f6', fontSize: 13 }}>
-          {video.url ? (
-            <a href={video.url} target="_blank" rel="noopener noreferrer" style={{ color: '#111827' }}>
-              {video.title ?? video.url}
-            </a>
-          ) : (
-            <span>{video.title ?? 'Vidéo sans titre'}</span>
-          )}
-          <div style={{ color: video.status === 'failed' ? '#b91c1c' : '#6b7280', overflowWrap: 'anywhere' }}>
-            {describeVideo(video)}
-          </div>
-          {video.status === 'succeeded' && <Transcript videoId={video.id} />}
-        </li>
-      ))}
+    <ul
+      style={{
+        display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: 8,
+        // Comble la place qu'un texte ouvert laisse au-dessus de lui.
+        gridAutoFlow: 'dense',
+        // Défile à part : les travaux suivants restent à portée sous une grosse chaîne.
+        maxHeight: '75vh', overflowY: 'auto', margin: '12px 0 0', padding: 0, listStyle: 'none',
+      }}
+    >
+      {data.videos.map((video) => <VideoCard key={video.id} video={video} />)}
     </ul>
   );
 }

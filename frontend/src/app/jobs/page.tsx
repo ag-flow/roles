@@ -37,37 +37,41 @@ export default function JobsPage() {
   const ready = url.trim() !== '' && !sending;
 
   return (
-    <main style={{ maxWidth: 960, margin: '0 auto', padding: '1.5rem 1rem' }}>
-      <Link href="/" style={{ fontSize: '0.875rem', color: '#6b7280', textDecoration: 'none' }}>
-        ← Retour
-      </Link>
-      <h1 style={{ margin: '0.5rem 0 1rem', fontSize: '1.5rem' }}>Travaux</h1>
-
-      <form onSubmit={(e) => void send(e)} style={{ marginBottom: 20 }}>
-        <label htmlFor="job-url" style={{ display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 500 }}>
-          Lien d’une vidéo ou d’une chaîne (YouTube, Instagram, TikTok)
-        </label>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <input
-            id="job-url"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://www.youtube.com/watch?v=…"
-            style={{ flex: '1 1 260px', padding: '8px 10px', fontSize: 14, border: '1px solid #d1d5db', borderRadius: 4 }}
-          />
-          <button
-            type="submit"
-            disabled={!ready}
-            style={{
-              padding: '8px 16px', fontSize: 14, border: 'none', borderRadius: 4, color: 'white',
-              background: ready ? '#2563eb' : '#93b4f5', cursor: ready ? 'pointer' : 'default',
-            }}
-          >
-            {sending ? 'Envoi…' : 'Envoyer'}
-          </button>
+    <main style={{ padding: '1rem clamp(1rem, 2vw, 2rem)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '12px 40px', marginBottom: 20 }}>
+        <div>
+          <Link href="/" style={{ fontSize: '0.875rem', color: '#6b7280', textDecoration: 'none' }}>
+            ← Retour
+          </Link>
+          <h1 style={{ margin: '0.25rem 0 0', fontSize: '1.5rem' }}>Travaux</h1>
         </div>
-        {refusal && <p role="alert" style={{ margin: '8px 0 0', color: '#b91c1c', fontSize: 13 }}>{refusal}</p>}
-      </form>
+
+        <form onSubmit={(e) => void send(e)} style={{ flex: '1 1 320px', maxWidth: 960 }}>
+          <label htmlFor="job-url" style={{ display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 500 }}>
+            Lien d’une vidéo ou d’une chaîne (YouTube, Instagram, TikTok)
+          </label>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input
+              id="job-url"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://www.youtube.com/watch?v=…"
+              style={{ flex: '1 1 260px', padding: '8px 10px', fontSize: 14, border: '1px solid #d1d5db', borderRadius: 4 }}
+            />
+            <button
+              type="submit"
+              disabled={!ready}
+              style={{
+                padding: '8px 16px', fontSize: 14, border: 'none', borderRadius: 4, color: 'white',
+                background: ready ? '#2563eb' : '#93b4f5', cursor: ready ? 'pointer' : 'default',
+              }}
+            >
+              {sending ? 'Envoi…' : 'Envoyer'}
+            </button>
+          </div>
+          {refusal && <p role="alert" style={{ margin: '8px 0 0', color: '#b91c1c', fontSize: 13 }}>{refusal}</p>}
+        </form>
+      </div>
 
       <MissingKeyNotice />
 
