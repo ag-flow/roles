@@ -125,6 +125,8 @@ async def create_key_endpoint(
         workers_count=request.workers_count,
         is_primary=request.is_primary,
         is_fallback=request.is_fallback,
+        rate_limit_jobs=request.rate_limit_jobs,
+        rate_limit_period_s=request.rate_limit_period_s,
         pool=db_pool.pool,
     )
 
@@ -157,12 +159,20 @@ async def update_key_endpoint(
     request: UpdateTranscriptionKeyRequest,
     user: CurrentUser = Depends(get_current_user),
 ) -> TranscriptionKeyOut:
-    """Met à jour les settings d'une clé (workers_count, is_primary, is_fallback)."""
+    """Met à jour les settings d'une clé (workers_count, rythme, is_primary, is_fallback)."""
     existing = await keys_helper.get_key(key_id, user_id=user.user_id, pool=db_pool.pool)
     if existing is None:
         raise HTTPException(status_code=404, detail="key not found")
 
-    update_kwargs = request.model_dump(exclude_none=True)
+    rate_limit = {"rate_limit_jobs", "rate_limit_period_s"}
+    if rate_limit & request.model_fields_set:
+        await keys_helper.db_set_rate_limit(
+            key_id,
+            jobs=request.rate_limit_jobs,
+            period_s=request.rate_limit_period_s,
+            pool=db_pool.pool,
+        )
+    update_kwargs = request.model_dump(exclude_none=True, exclude=rate_limit)
     if update_kwargs:
         await keys_helper.update_key_settings(key_id, pool=db_pool.pool, **update_kwargs)
         if "is_primary" in update_kwargs or "workers_count" in update_kwargs:
@@ -239,17 +249,13 @@ async def update_quota_endpoint(
     request: UpdateQuotaRequest,
     user: CurrentUser = Depends(get_current_user),
 ) -> TranscriptionKeyOut:
-    """Met à jour le plafond mensuel d'une clé."""
+    """Met à jour le plafond mensuel d'une clé ; null le retire."""
     existing = await keys_helper.get_key(key_id, user_id=user.user_id, pool=db_pool.pool)
     if existing is None:
         raise HTTPException(status_code=404, detail="key not found")
 
-    if request.monthly_cap_usd is not None:
-        await keys_helper.update_key_settings(
-            key_id,
-            monthly_cap_usd=request.monthly_cap_usd,
-            pool=db_pool.pool,
-        )
+    if "monthly_cap_usd" in request.model_fields_set:
+        await keys_helper.db_set_monthly_cap(key_id, request.monthly_cap_usd, pool=db_pool.pool)
 
     row = await keys_helper.get_key(key_id, user_id=user.user_id, pool=db_pool.pool)
     if row is None:

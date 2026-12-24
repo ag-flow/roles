@@ -11,7 +11,11 @@ import asyncpg
 import httpx
 import pytest
 
-from role_builder.db_helpers.scraping_jobs import claim_next_pending_job, mark_job_failed
+from role_builder.db_helpers.scraping_jobs import (
+    MAX_WAITING_AUDIOS,
+    claim_next_pending_job,
+    mark_job_failed,
+)
 from role_builder.services.event_handlers import handle_scraper_event
 from tests.accounts_helpers import FORM, api, configure
 from tests.services.acquisition.conftest import insert_active_credential, pool  # noqa: F401
@@ -260,3 +264,29 @@ async def test_unknown_job_and_limit(client: httpx.AsyncClient) -> None:
     assert (await client.get("/api/jobs?limit=0")).status_code == 422
     assert (await client.get(f"/api/jobs/{uuid4()}")).status_code == 404
     assert (await client.get("/api/jobs/pas-un-uuid")).status_code == 422
+
+
+async def test_downloads_wait_while_too_many_audios_are_waiting(
+    client: httpx.AsyncClient,
+    pool: asyncpg.Pool,
+) -> None:
+    await _submit(client, CHANNEL)
+    await _discover(pool, MAX_WAITING_AUDIOS + 2)
+    for n in range(MAX_WAITING_AUDIOS):
+        job = await claim_next_pending_job("test", pool=pool)
+        assert job is not None and job["command"] == "download"
+        audio = f"/mnt/corpus-audio/v{n}.mp3"
+        event = {"type": "item_done", "item_id": f"v{n}", "audio_path": audio}
+        await handle_scraper_event(event, job, pool=pool)
+
+    assert await claim_next_pending_job("test", pool=pool) is None
+
+    # Une autre demande est tout de même énumérée, et la suite repart d'elle-même.
+    await _submit(client, VIDEO)
+    await _discover(pool, 0)
+    await pool.execute(
+        "UPDATE transcription_jobs SET status = 'done' "
+        "WHERE id = (SELECT id FROM transcription_jobs LIMIT 1)"
+    )
+    job = await claim_next_pending_job("test", pool=pool)
+    assert job is not None and job["command"] == "download"

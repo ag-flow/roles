@@ -12,13 +12,30 @@ from uuid import UUID
 
 import asyncpg
 
+# Audios d'une même personne en attente de transcription, au-delà desquels ses
+# téléchargements patientent : sans clé, ou au ralenti, une grosse chaîne
+# remplirait le disque et ferait échouer les téléchargements de tout le monde.
+MAX_WAITING_AUDIOS = 20
+
 _SELECT_NEXT_SQL = """
+    WITH held AS MATERIALIZED (
+        SELECT r.user_id
+        FROM transcription_jobs t
+        JOIN source_items i ON i.id = t.source_item_id
+        JOIN acquisition_requests r ON r.source_id = i.source_id
+        WHERE t.status = 'pending' AND r.user_id IS NOT NULL
+        GROUP BY r.user_id
+        HAVING count(*) >= $1
+    )
     SELECT id, source_id, source_item_id, tenant_id, credentials_id,
            command, priority, attempts
     FROM scraping_jobs
     WHERE status = 'pending'
+      AND (command <> 'download' OR source_id NOT IN (
+          SELECT r.source_id FROM acquisition_requests r JOIN held USING (user_id)
+          WHERE r.source_id IS NOT NULL))
     ORDER BY priority DESC, created_at ASC
-    FOR UPDATE SKIP LOCKED
+    FOR UPDATE OF scraping_jobs SKIP LOCKED
     LIMIT 1
 """
 
@@ -65,7 +82,7 @@ async def claim_next_pending_job(worker_id: str, *, pool: asyncpg.Pool) -> dict[
     """
     async with pool.acquire() as conn:
         async with conn.transaction():
-            row = await conn.fetchrow(_SELECT_NEXT_SQL)
+            row = await conn.fetchrow(_SELECT_NEXT_SQL, MAX_WAITING_AUDIOS)
             if row is None:
                 return None
             job = dict(row) if not isinstance(row, dict) else row

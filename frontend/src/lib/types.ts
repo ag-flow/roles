@@ -61,6 +61,8 @@ export interface TranscriptionKey {
   is_primary: boolean;
   is_fallback: boolean;
   workers_count: number;
+  rate_limit_jobs: number | null;
+  rate_limit_period_s: number | null;
   monthly_cap_usd: number | null;
   current_month_spend_usd: number;
   current_balance_usd: number | null;

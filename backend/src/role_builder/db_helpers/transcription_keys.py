@@ -88,6 +88,8 @@ async def insert_transcription_key(
     is_primary: bool = False,
     is_fallback: bool = False,
     monthly_cap_usd: float | None = None,
+    rate_limit_jobs: int | None = None,
+    rate_limit_period_s: int | None = None,
     pool: asyncpg.Pool,
 ) -> UUID:
     """INSERT INTO user_transcription_keys RETURNING id.
@@ -99,8 +101,9 @@ async def insert_transcription_key(
     insert_query = (
         "INSERT INTO user_transcription_keys "
         "(tenant_id, user_id, provider, label, secret_id, workers_count, "
-        "is_primary, is_fallback, monthly_cap_usd, status, last_validated_at) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active', now()) "
+        "is_primary, is_fallback, monthly_cap_usd, rate_limit_jobs, rate_limit_period_s, "
+        "status, last_validated_at) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', now()) "
         "RETURNING id"
     )
     demote_query = (
@@ -123,6 +126,8 @@ async def insert_transcription_key(
                     is_primary,
                     is_fallback,
                     monthly_cap_usd,
+                    rate_limit_jobs,
+                    rate_limit_period_s,
                 )
         else:
             row_id = await conn.fetchval(
@@ -136,6 +141,8 @@ async def insert_transcription_key(
                 is_primary,
                 is_fallback,
                 monthly_cap_usd,
+                rate_limit_jobs,
+                rate_limit_period_s,
             )
     return row_id  # type: ignore[return-value]
 
@@ -219,6 +226,28 @@ async def update_key_settings(
                 await conn.execute(update_query, key_id, *values)
         else:
             await conn.execute(update_query, key_id, *values)
+
+
+async def db_set_rate_limit(
+    key_id: UUID, *, jobs: int | None, period_s: int | None, pool: asyncpg.Pool
+) -> None:
+    """Règle le rythme de lancement d'une clé ; None et None le retirent."""
+    await pool.execute(
+        "UPDATE user_transcription_keys SET rate_limit_jobs = $2, rate_limit_period_s = $3, "
+        "updated_at = now() WHERE id = $1",
+        key_id,
+        jobs,
+        period_s,
+    )
+
+
+async def db_set_monthly_cap(key_id: UUID, cap_usd: float | None, *, pool: asyncpg.Pool) -> None:
+    """Règle le plafond mensuel d'une clé ; None le retire."""
+    await pool.execute(
+        "UPDATE user_transcription_keys SET monthly_cap_usd = $2, updated_at = now() WHERE id = $1",
+        key_id,
+        cap_usd,
+    )
 
 
 async def update_key_balance(

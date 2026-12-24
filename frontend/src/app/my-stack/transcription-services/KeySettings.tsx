@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { updateKey } from '@/lib/api/transcription-keys';
 import type { TranscriptionKey } from '@/lib/types';
+import { KeyRateLimit } from './KeyRateLimit';
 
 interface Props {
   keyData: TranscriptionKey;
@@ -60,6 +61,8 @@ export function KeySettings({ keyData, onChanged }: Props) {
         </label>
         {saving && <span style={{ color: '#6b7280', fontSize: 12 }}>(enregistrement…)</span>}
       </div>
+
+      <KeyRateLimit keyData={keyData} onChanged={onChanged} />
 
       <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <input

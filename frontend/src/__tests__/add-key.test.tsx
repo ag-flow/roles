@@ -62,6 +62,18 @@ describe('AddKeyModal', () => {
     expect(posts()[0]).toMatchObject({ body: { secret_id: 'sec-old' } });
   });
 
+  it('ajoute la clé avec le rythme demandé', async () => {
+    const onSaved = open();
+    await screen.findByRole('option', { name: /Clé du bureau/ });
+    fireEvent.click(screen.getByLabelText('Limiter le rythme'));
+    fireEvent.change(screen.getByLabelText('Nombre de vidéos'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Unité de la période'), { target: { value: '3600' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(posts()[0]).toMatchObject({ body: { rate_limit_jobs: 3, rate_limit_period_s: 5 * 3600 } });
+  });
+
   it('saisit une nouvelle clé avec [+], sans quitter la fenêtre', async () => {
     const onSaved = open();
     await typeNewKey();

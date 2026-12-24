@@ -76,7 +76,10 @@ class Transcriber:
         if closed:
             log.warning("transcriber.hopeless_jobs_closed", count=closed)
         while job := await queue.db_claim_next(
-            list(PROVIDERS), usd_per_hour=_USD_PER_HOUR, pool=self._pool
+            list(PROVIDERS),
+            usd_per_hour=_USD_PER_HOUR,
+            running=list(self._running),
+            pool=self._pool,
         ):
             task = asyncio.create_task(self._run(job))
             self._running[job["id"]] = task

@@ -13,6 +13,8 @@ export async function createKey(body: {
   secret_id: string;
   label?: string | null;
   workers_count?: number;
+  rate_limit_jobs?: number | null;
+  rate_limit_period_s?: number | null;
   is_primary?: boolean;
   is_fallback?: boolean;
 }): Promise<TranscriptionKey> {
@@ -26,6 +28,8 @@ export async function updateKey(
   id: string,
   body: {
     workers_count?: number;
+    rate_limit_jobs?: number | null;
+    rate_limit_period_s?: number | null;
     is_primary?: boolean;
     is_fallback?: boolean;
   },

@@ -14,6 +14,7 @@ import {
 import { listWallets } from '@/lib/api/wallets';
 import { EMPTY_KEY, NewKeyForm, walletIdFor } from './NewKeyForm';
 import type { NewKey } from './NewKeyForm';
+import { RateLimitFields, toDraft, toRateLimit } from './RateLimitFields';
 
 interface Props {
   onClose: () => void;
@@ -29,6 +30,7 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
   const [newKey, setNewKey] = useState<NewKey | null>(null);
   const [label, setLabel] = useState('');
   const [workersCount, setWorkersCount] = useState(1);
+  const [rateDraft, setRateDraft] = useState(() => toDraft({ rate_limit_jobs: null, rate_limit_period_s: null }));
   const [isPrimary, setIsPrimary] = useState(false);
   const [isFallback, setIsFallback] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -45,13 +47,16 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
   const typedKey = newKey ?? (hasSavedKeys ? null : EMPTY_KEY);
   const typedValue = typedKey?.value.trim() ?? '';
   // Coffres encore inconnus : la clé partirait en base au lieu du coffre.
-  const ready = typedKey !== null ? typedValue !== '' && !walletsLoading : effectiveSecretId !== '';
+  const hasKey = typedKey !== null ? typedValue !== '' && !walletsLoading : effectiveSecretId !== '';
+  const rateLimit = toRateLimit(rateDraft);
+  const ready = hasKey && rateLimit !== null;
 
   const addKey = (id: string) =>
     createKey({
       secret_id: id,
       label: label.trim() || null,
       workers_count: workersCount,
+      ...rateLimit,
       is_primary: isPrimary,
       is_fallback: isFallback,
     });
@@ -157,6 +162,10 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
                 style={{ width: '100%' }}
               />
             </label>
+
+            <div style={{ marginBottom: 12, fontSize: 13 }}>
+              <RateLimitFields draft={rateDraft} onChange={setRateDraft} />
+            </div>
 
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />

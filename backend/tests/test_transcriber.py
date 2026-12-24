@@ -19,6 +19,7 @@ from role_builder.db_helpers.transcription_keys import (
     insert_transcription_key,
     reset_monthly_spend_all,
 )
+from role_builder.db_helpers.transcription_queue import db_claim_next
 from role_builder.services import secret_store
 from role_builder.services.transcription import assemblyai
 from role_builder.services.transcription.transcriber import MAX_ATTEMPTS, Transcriber
@@ -119,6 +120,10 @@ async def _state(pool: asyncpg.Pool, job_id: UUID) -> dict[str, Any]:
     return dict(row)
 
 
+async def _launches(pool: asyncpg.Pool) -> int:
+    return await pool.fetchval("SELECT count(*) FROM transcription_launches")
+
+
 async def _spend(pool: asyncpg.Pool, key_id: UUID) -> float:
     return await pool.fetchval(
         "SELECT current_month_spend_usd FROM user_transcription_keys WHERE id = $1", key_id
@@ -199,6 +204,135 @@ async def test_a_key_never_exceeds_its_number_of_workers(
     await _work(pool)
 
     assert [(await _state(pool, job))["job"] for job in jobs] == ["done", "done", "pending"]
+
+
+async def test_rate_limit_spaces_out_the_launches_of_a_key(
+    pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path
+) -> None:
+    await _key(pool, workers_count=5, rate_limit_jobs=2, rate_limit_period_s=300)
+    jobs = [await _video(pool, tmp_path) for _ in range(5)]
+    states = [["done"] * 2 + ["pending"] * 3, ["done"] * 2 + ["pending"] * 3, ["done"] * 4]
+
+    for age, expected in zip((0, 299, 301), states, strict=True):
+        await pool.execute(
+            "UPDATE transcription_launches SET launched_at = now() - make_interval(secs => $1)",
+            float(age),
+        )
+        await _work(pool)
+        done = [(await _state(pool, job))["job"] for job in jobs]
+        assert done[: len(expected)] == expected
+
+
+async def test_rate_limit_of_a_key_does_not_slow_another_person(
+    pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path
+) -> None:
+    other = uuid4()
+    await _key(pool, rate_limit_jobs=1, rate_limit_period_s=300)
+    await _key(pool, user=other, workers_count=5)
+    mine = [await _video(pool, tmp_path) for _ in range(2)]
+    theirs = [await _video(pool, tmp_path, user=other) for _ in range(2)]
+
+    await _work(pool)
+
+    states = [(await _state(pool, job))["job"] for job in (*mine, *theirs)]
+    assert states == ["done", "pending", "done", "done"]
+
+
+async def test_resuming_a_paid_request_is_not_a_launch(
+    pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path
+) -> None:
+    key_id = await _key(pool, rate_limit_jobs=1, rate_limit_period_s=300)
+    paid = await _video(pool, tmp_path)
+    await pool.execute(
+        "UPDATE transcription_jobs SET provider_job_id = 't1', transcription_key_id = $1", key_id
+    )
+    await pool.execute(
+        "INSERT INTO transcription_launches (transcription_key_id, user_id) VALUES ($1, $2)",
+        key_id,
+        USER,
+    )
+
+    await _work(pool)
+
+    assert (await _state(pool, paid))["job"] == "done"
+    assert await _launches(pool) == 1
+
+
+@pytest.mark.parametrize("cause", ["clé illisible", "envoi impossible", "audio absent"])
+async def test_video_never_submitted_does_not_use_up_the_rate(
+    pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path, cause: str
+) -> None:
+    await _key(pool, rate_limit_jobs=1, rate_limit_period_s=86400)
+    await _video(pool, tmp_path)
+    secret = await pool.fetchval("SELECT value_encrypted FROM user_secrets")
+    if cause == "clé illisible":
+        await pool.execute("UPDATE user_secrets SET value_encrypted = 'x'::bytea")
+    elif cause == "envoi impossible":
+        remote.forced["POST /v2/upload"] = httpx.ConnectError("coupé")
+    else:
+        await pool.execute("UPDATE transcription_jobs SET audio_path = audio_path || '.absent'")
+    await _work(pool)
+    assert await _launches(pool) == 0
+    remote.forced.clear()
+    await pool.execute("UPDATE user_secrets SET value_encrypted = $1", secret)
+
+    following = await _video(pool, tmp_path)
+    await pool.execute("UPDATE transcription_jobs SET next_attempt_at = now() + interval '1 hour'")
+    await pool.execute(
+        "UPDATE transcription_jobs SET next_attempt_at = NULL WHERE id = $1", following
+    )
+    await _work(pool)
+
+    assert (await _state(pool, following))["job"] == "done"
+
+
+async def test_each_relaunch_counts_in_the_rate(
+    pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path
+) -> None:
+    await _key(pool, rate_limit_jobs=2, rate_limit_period_s=300)
+    await _video(pool, tmp_path)
+    remote.forced["GET /v2/transcript/t1"] = httpx.Response(404, json={"error": "inconnu"})
+    for _ in range(4):
+        await pool.execute("UPDATE transcription_jobs SET next_attempt_at = NULL")
+        await _work(pool)
+
+    assert (len(remote.requests), await _launches(pool)) == (2, 2)
+
+
+async def test_cancelled_but_still_running_counts_for_the_key(
+    pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path
+) -> None:
+    key_id = await _key(pool, workers_count=1)
+    cancelled, _ = [await _video(pool, tmp_path) for _ in range(2)]
+    await pool.execute(
+        "UPDATE transcription_jobs SET status = 'cancelled', transcription_key_id = $2 "
+        "WHERE id = $1",
+        cancelled,
+        key_id,
+    )
+
+    async def claim(running: list[UUID]) -> object:
+        return await db_claim_next(["assemblyai"], usd_per_hour=0.21, running=running, pool=pool)
+
+    assert await claim([cancelled]) is None
+    assert await claim([]) is not None
+
+
+@pytest.mark.parametrize("key_deleted", [False, True])
+async def test_slow_but_moving_queue_is_not_given_up(
+    pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path, key_deleted: bool
+) -> None:
+    await _key(pool, rate_limit_jobs=1, rate_limit_period_s=86400)
+    first, second = [await _video(pool, tmp_path) for _ in range(2)]
+    await _work(pool)
+    await pool.execute("UPDATE transcription_jobs SET created_at = now() - interval '90 days'")
+    if key_deleted:
+        await pool.execute("DELETE FROM user_transcription_keys")
+
+    await _work(pool)
+
+    assert (await _state(pool, first))["job"] == "done"
+    assert (await _state(pool, second))["job"] == "pending"
 
 
 async def test_restart_reads_the_paid_transcript_instead_of_asking_again(

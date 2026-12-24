@@ -202,7 +202,7 @@ existant cesse d'être accessoire et devient central.
 > **Livré le 2026-12-24 avec AssemblyAI, seul service branché.** L'appel est fait par le backend
 > (`services/transcription/`) et non par un conteneur : ce n'est qu'une requête web, et la clé ne
 > quitte plus le backend. Les décisions 11 et 12 n'ont donc plus d'objet. Le plafond mensuel d'une
-> clé est appliqué (dépassable d'une vidéo au plus), son « nombre de workers » borne les transcriptions simultanées, et un
+> clé est appliqué (dépassable d'une vidéo au plus), comme son rythme de lancement (N vidéos par période, réglable), son « nombre de workers » borne les transcriptions simultanées, et un
 > redémarrage reprend la demande en cours sans la repayer. Suppose **un seul backend**.
 > L'ancien conteneur `docker/transcription-worker` reste dans le dépôt, sans être lancé.
 

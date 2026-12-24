@@ -17,7 +17,26 @@ import asyncpg
 # plafond, sinon une autre clé la paierait une seconde fois.
 # Le plafond compte aussi les transcriptions en cours, pas encore facturées ;
 # il peut donc être dépassé d'une vidéo, pas de plusieurs.
+# Le rythme se mesure sur une fenêtre glissante. Au rythme atteint, le job attend
+# sa clé, comme pour les workers : il ne passe pas sur une autre.
+# Les totaux par clé sont calculés une fois, pas pour chaque job en attente : au
+# rythme atteint, toute la file est relue à chaque passage.
 _CLAIM = """
+    WITH running AS MATERIALIZED (
+        SELECT j.transcription_key_id AS key_id, count(*) AS jobs,
+               count(*) FILTER (WHERE j.provider_job_id IS NULL) AS launching,
+               sum(COALESCE(i.duration_s, 3600)) / 3600.0 * $2::float8 AS usd
+        FROM transcription_jobs j JOIN source_items i ON i.id = j.source_item_id
+        -- Annulée en cours de route, une transcription continue et sera facturée.
+        WHERE j.status = 'claimed' OR (j.status = 'cancelled' AND j.id = ANY($3::uuid[]))
+        GROUP BY 1
+    ), launched AS MATERIALIZED (
+        SELECT uk.id AS key_id, count(*) AS jobs
+        FROM user_transcription_keys uk
+        JOIN transcription_launches l ON l.transcription_key_id = uk.id
+         AND l.launched_at > now() - make_interval(secs => uk.rate_limit_period_s)
+        GROUP BY 1
+    )
     SELECT j.id, j.source_item_id, j.audio_path, j.language, j.attempts,
            CASE WHEN j.transcription_key_id = k.id THEN j.provider_job_id END AS provider_job_id,
            k.id AS key_id, k.user_id, k.secret_id, k.provider
@@ -25,27 +44,27 @@ _CLAIM = """
     JOIN source_items i ON i.id = j.source_item_id
     JOIN acquisition_requests r ON r.source_id = i.source_id
     CROSS JOIN LATERAL (
-        SELECT uk.id, uk.user_id, uk.secret_id, uk.provider, uk.workers_count
+        SELECT uk.id, uk.user_id, uk.secret_id, uk.provider, uk.workers_count,
+               uk.rate_limit_jobs, already.paid, COALESCE(running.jobs, 0) AS running,
+               COALESCE(running.launching, 0) + COALESCE(launched.jobs, 0) AS launched
         FROM user_transcription_keys uk
+        LEFT JOIN running ON running.key_id = uk.id
+        LEFT JOIN launched ON launched.key_id = uk.id
         CROSS JOIN LATERAL (
             SELECT j.provider_job_id IS NOT NULL AND j.transcription_key_id = uk.id AS paid
         ) already
         WHERE uk.user_id = r.user_id AND uk.status = 'active' AND uk.secret_id IS NOT NULL
           AND uk.provider = ANY($1::text[])
           AND (already.paid IS TRUE OR uk.monthly_cap_usd IS NULL
-               OR uk.current_month_spend_usd + (
-                    SELECT COALESCE(sum(COALESCE(ri.duration_s, 3600)), 0) / 3600.0 * $2::float8
-                    FROM transcription_jobs rj JOIN source_items ri ON ri.id = rj.source_item_id
-                    WHERE rj.status = 'claimed' AND rj.transcription_key_id = uk.id
-                  ) < uk.monthly_cap_usd)
+               OR uk.current_month_spend_usd + COALESCE(running.usd, 0) < uk.monthly_cap_usd)
         ORDER BY (already.paid IS TRUE) DESC, uk.is_primary DESC, uk.created_at
         LIMIT 1
     ) k
     WHERE j.status = 'pending'
       AND r.status <> 'cancelled'
       AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= now())
-      AND (SELECT count(*) FROM transcription_jobs c
-            WHERE c.status = 'claimed' AND c.transcription_key_id = k.id) < k.workers_count
+      AND k.running < k.workers_count
+      AND (k.paid IS TRUE OR k.rate_limit_jobs IS NULL OR k.launched < k.rate_limit_jobs)
     ORDER BY j.priority DESC, j.created_at
     LIMIT 1
     FOR UPDATE OF j SKIP LOCKED
@@ -53,14 +72,15 @@ _CLAIM = """
 
 
 async def db_claim_next(
-    providers: list[str], *, usd_per_hour: float, pool: asyncpg.Pool
+    providers: list[str], *, usd_per_hour: float, running: list[UUID], pool: asyncpg.Pool
 ) -> dict[str, Any] | None:
     """Prend la plus ancienne transcription faisable, avec la clé qui la paiera.
 
     `usd_per_hour` : tarif servant à estimer les transcriptions en cours.
+    `running` : jobs dont la transcription tourne encore, annulés compris.
     """
     async with pool.acquire() as conn, conn.transaction():
-        row = await conn.fetchrow(_CLAIM, providers, usd_per_hour)
+        row = await conn.fetchrow(_CLAIM, providers, usd_per_hour, running)
         if row is None:
             return None
         await conn.execute(
@@ -100,7 +120,8 @@ async def db_close_hopeless(*, max_wait_days: int, pool: asyncpg.Pool) -> int:
     """Clôt les jobs en attente qu'aucune clé ne viendra payer.
 
     Leur audio n'est jamais balayé tant qu'ils attendent : il finirait par
-    remplir le disque et arrêter les téléchargements de tout le monde.
+    remplir le disque et arrêter les téléchargements de tout le monde. Une file
+    lente mais qui avance (rythme limité) n'est pas sans espoir.
     """
     rows = await pool.fetch(
         """
@@ -116,7 +137,11 @@ async def db_close_hopeless(*, max_wait_days: int, pool: asyncpg.Pool) -> int:
             LEFT JOIN acquisition_requests r ON r.source_id = i.source_id
             WHERE j.status = 'pending'
               AND (r.user_id IS NULL OR r.status = 'cancelled'
-                   OR j.created_at < now() - make_interval(days => $1))
+                   OR (j.created_at < now() - make_interval(days => $1)
+                       AND NOT EXISTS (
+                           SELECT 1 FROM transcription_launches l
+                           WHERE l.user_id = r.user_id
+                             AND l.launched_at > now() - make_interval(days => $1))))
         ), closed AS (
             UPDATE transcription_jobs j
             SET status = CASE h.reason WHEN 'CANCELLED' THEN 'cancelled' ELSE 'failed' END,
@@ -136,8 +161,18 @@ async def db_close_hopeless(*, max_wait_days: int, pool: asyncpg.Pool) -> int:
 async def db_save_provider_job(
     job_id: UUID, provider_job_id: str | None, *, pool: asyncpg.Pool
 ) -> None:
+    """Retient la demande acceptée par le service, qui compte dans le rythme ; None l'oublie."""
     await pool.execute(
-        "UPDATE transcription_jobs SET provider_job_id = $2, updated_at = now() WHERE id = $1",
+        """
+        WITH job AS (
+            UPDATE transcription_jobs SET provider_job_id = $2, updated_at = now()
+            WHERE id = $1 RETURNING transcription_key_id
+        )
+        INSERT INTO transcription_launches (transcription_key_id, user_id)
+        SELECT uk.id, uk.user_id FROM job
+        JOIN user_transcription_keys uk ON uk.id = job.transcription_key_id
+        WHERE $2::text IS NOT NULL
+        """,
         job_id,
         provider_job_id,
     )
@@ -189,7 +224,8 @@ async def db_release(
     async with pool.acquire() as conn, conn.transaction():
         item_id = await conn.fetchval(
             "UPDATE transcription_jobs SET status = 'pending', error = $2, "
-            "attempts = attempts + $3, next_attempt_at = now() + make_interval(secs => $4), "
+            "attempts = attempts + $3, "
+            "next_attempt_at = now() + make_interval(secs => $4), "
             "updated_at = now() WHERE id = $1 AND status = 'claimed' RETURNING source_item_id",
             job_id,
             error,

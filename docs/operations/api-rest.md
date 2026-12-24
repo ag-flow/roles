@@ -17,7 +17,13 @@ Forme exacte des échanges : `docs/contracts/roles-mcp.openapi.json`.
 La transcription est payée par la clé AssemblyAI enregistrée dans « Ma stack › Services de
 transcription ». Sans clé utilisable (absente, refusée, sans crédit ou au plafond mensuel), une
 vidéo reste `in_progress` à l'étape `audio_ready` et repart d'elle-même dès qu'une clé convient. Au bout
-de 35 jours d'attente, elle passe `failed`.
+de 35 jours sans qu'aucune transcription ne démarre, elle passe `failed`.
+
+Une clé peut aussi limiter son rythme (« 1 vidéo toutes les 5 minutes »), sur le même écran : les
+vidéos suivantes attendent leur tour à l'étape `audio_ready`.
+
+Au-delà de 20 audios en attente pour une même personne, ses téléchargements patientent aussi : les
+vidéos restent alors à l'étape `waiting`, et repartent à mesure que la file se vide.
 
 ## Portée d'une clé
 

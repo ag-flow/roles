@@ -42,6 +42,8 @@ def _make_key_row(
         "is_primary": is_primary,
         "is_fallback": is_fallback,
         "workers_count": workers_count,
+        "rate_limit_jobs": None,
+        "rate_limit_period_s": None,
         "monthly_cap_usd": monthly_cap_usd,
         "current_month_spend_usd": current_month_spend_usd,
         "current_balance_usd": current_balance_usd,
@@ -446,36 +448,30 @@ def test_test_key_missing_secret_returns_invalid(
 
 
 # ---------------------------------------------------------------------------
-# T10 — PATCH /transcription-keys/{id}/quota → 200 + update_key_settings appelé
+# T10 — PATCH /transcription-keys/{id}/quota → plafond posé ou retiré
 # ---------------------------------------------------------------------------
 
 
-def test_update_quota_calls_update_settings(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("cap", [200.0, None])
+def test_update_quota_sets_or_removes_the_cap(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, cap: float | None
 ) -> None:
-    """PATCH /api/transcription-keys/{id}/quota → 200 + update_key_settings(monthly_cap_usd)."""
     from role_builder.routes import transcription_keys as route
 
-    key_id = uuid4()
-    key_row = _make_key_row(key_id=key_id, monthly_cap_usd=200.0)
-    calls: dict[str, Any] = {}
+    row = _make_key_row(monthly_cap_usd=5.0)
 
     async def fake_get(k_id: UUID, *, user_id: UUID, pool: Any) -> dict[str, Any]:
-        return key_row
+        return row
 
-    async def fake_update(k_id: UUID, *, pool: Any, **kwargs: Any) -> None:
-        calls.update(kwargs)
+    async def fake_set(k_id: UUID, cap_usd: float | None, *, pool: Any) -> None:
+        row["monthly_cap_usd"] = cap_usd
 
     monkeypatch.setattr(route.keys_helper, "get_key", fake_get)
-    monkeypatch.setattr(route.keys_helper, "update_key_settings", fake_update)
+    monkeypatch.setattr(route.keys_helper, "db_set_monthly_cap", fake_set)
+    path = f"/api/transcription-keys/{row['id']}/quota"
 
-    resp = client.patch(
-        f"/api/transcription-keys/{key_id}/quota",
-        json={"monthly_cap_usd": 200.0},
-    )
-    assert resp.status_code == 200, resp.text
-    assert calls.get("monthly_cap_usd") == 200.0
+    assert client.patch(path, json={}).json()["monthly_cap_usd"] == 5.0
+    assert client.patch(path, json={"monthly_cap_usd": cap}).json()["monthly_cap_usd"] == cap
 
 
 # ---------------------------------------------------------------------------
@@ -590,3 +586,54 @@ def test_delete_key_not_found_returns_404(
     resp = client.delete(f"/api/transcription-keys/{uuid4()}")
     assert resp.status_code == 404, resp.text
     assert resp.json()["detail"] == "key not found"
+
+
+# ---------------------------------------------------------------------------
+# Rythme de lancement
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("limit", [(1, 300), (None, None)])
+def test_update_key_rate_limit_sets_or_clears_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, limit: tuple[int | None, int | None]
+) -> None:
+    from role_builder.routes import transcription_keys as route
+
+    row = _make_key_row()
+    row |= {"rate_limit_jobs": 9, "rate_limit_period_s": 60}
+
+    async def fake_get(k_id: UUID, *, user_id: UUID, pool: Any) -> dict[str, Any]:
+        return row
+
+    async def fake_set(k_id: UUID, *, jobs: int | None, period_s: int | None, pool: Any) -> None:
+        row.update(rate_limit_jobs=jobs, rate_limit_period_s=period_s)
+
+    monkeypatch.setattr(route.keys_helper, "get_key", fake_get)
+    monkeypatch.setattr(route.keys_helper, "db_set_rate_limit", fake_set)
+
+    resp = client.patch(
+        f"/api/transcription-keys/{row['id']}",
+        json={"rate_limit_jobs": limit[0], "rate_limit_period_s": limit[1]},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert (resp.json()["rate_limit_jobs"], resp.json()["rate_limit_period_s"]) == limit
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"rate_limit_jobs": 1},
+        {"rate_limit_period_s": 300},
+        {"rate_limit_jobs": 1, "rate_limit_period_s": None},
+        {"rate_limit_jobs": 0, "rate_limit_period_s": 300},
+        {"rate_limit_jobs": 1, "rate_limit_period_s": 59},
+        {"rate_limit_jobs": 1, "rate_limit_period_s": 30 * 86400 + 1},
+    ],
+)
+def test_incomplete_or_absurd_rate_limit_is_refused(
+    client: TestClient, body: dict[str, Any]
+) -> None:
+    path = "/api/transcription-keys"
+    assert client.patch(f"{path}/{uuid4()}", json=body).status_code == 422
+    assert client.post(path, json={"secret_id": str(uuid4()), **body}).status_code == 422
