@@ -7,6 +7,10 @@ from uuid import UUID
 
 import asyncpg
 
+from role_builder.db_helpers.scraping_jobs import MAX_WAITING_AUDIOS
+
+# `next_download_at` reprend les règles de `claim_next_pending_job` : la N-ième prise
+# la plus récente libère la suivante une période plus tard.
 _SELECT_JOBS = """
     SELECT r.id, r.request_key, r.status, r.created_at, r.source_id, s.url, s.platform,
            s.status = 'discovered' AS search_completed,
@@ -15,9 +19,31 @@ _SELECT_JOBS = """
            v.only_title, v.only_error,
            (SELECT j.error FROM scraping_jobs j
              WHERE j.source_id = r.source_id AND j.command = 'discover' AND j.status = 'failed'
-             ORDER BY j.created_at DESC LIMIT 1) AS discover_error
+             ORDER BY j.created_at DESC LIMIT 1) AS discover_error,
+           CASE WHEN EXISTS (SELECT 1 FROM scraping_jobs j
+                              WHERE j.source_id = s.id AND j.command = 'download'
+                                AND j.status = 'pending')
+                 -- Retenus par les transcriptions en retard : aucune heure à annoncer.
+                 AND (SELECT count(*) FROM transcription_jobs t
+                       JOIN source_items i ON i.id = t.source_item_id
+                       JOIN acquisition_requests o ON o.source_id = i.source_id
+                       WHERE t.status = 'pending' AND o.user_id = $1) < $2
+                THEN GREATEST(
+                    now(),
+                    CASE WHEN v.total > 1 THEN
+                        (SELECT j.claimed_at FROM scraping_jobs j
+                          WHERE j.source_id = s.id AND j.command = 'download'
+                            AND j.claimed_at IS NOT NULL
+                          ORDER BY j.claimed_at DESC OFFSET s.rate_limit_jobs - 1 LIMIT 1)
+                        + s.rate_limit_period_s * interval '1 second' END,
+                    (SELECT a.called_at FROM account_calls a
+                      WHERE a.credentials_id = c.id
+                      ORDER BY a.called_at DESC OFFSET c.rate_limit_jobs - 1 LIMIT 1)
+                    + c.rate_limit_period_s * interval '1 second')
+           END AS next_download_at
     FROM acquisition_requests r
     JOIN sources s ON s.id = r.source_id
+    LEFT JOIN user_credentials c ON c.id = s.credentials_id
     CROSS JOIN LATERAL (
         SELECT count(*) AS total,
                count(*) FILTER (WHERE i.selected) AS selected,
@@ -35,14 +61,14 @@ _SELECT_JOBS = """
 
 async def db_list_jobs(*, user_id: UUID, limit: int, pool: asyncpg.Pool) -> list[dict[str, Any]]:
     rows = await pool.fetch(
-        _SELECT_JOBS + " ORDER BY r.created_at DESC, r.id LIMIT $2", user_id, limit
+        _SELECT_JOBS + " ORDER BY r.created_at DESC, r.id LIMIT $3", user_id, MAX_WAITING_AUDIOS, limit
     )
     return [dict(row) for row in rows]
 
 
 async def db_get_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> dict[str, Any] | None:
     """None si le travail n'existe pas ou appartient à quelqu'un d'autre."""
-    row = await pool.fetchrow(_SELECT_JOBS + " AND r.id = $2", user_id, job_id)
+    row = await pool.fetchrow(_SELECT_JOBS + " AND r.id = $3", user_id, MAX_WAITING_AUDIOS, job_id)
     return dict(row) if row is not None else None
 
 

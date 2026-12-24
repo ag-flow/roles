@@ -12,6 +12,8 @@ from uuid import UUID
 
 import asyncpg
 
+from role_builder.db_helpers.account_calls import db_forget_last_call, db_record_call
+
 # Audios d'une même personne en attente de transcription, au-delà desquels ses
 # téléchargements patientent : sans clé, ou au ralenti, une grosse chaîne
 # remplirait le disque et ferait échouer les téléchargements de tout le monde.
@@ -37,11 +39,21 @@ _SELECT_NEXT_SQL = """
           AND (SELECT count(*) FROM source_items i WHERE i.source_id = s.id) > 1
         GROUP BY s.id
         HAVING count(*) >= s.rate_limit_jobs
+    ), busy_accounts AS MATERIALIZED (
+        -- Toutes chaînes confondues, recherches comprises : la plateforme voit le compte.
+        SELECT c.id
+        FROM user_credentials c
+        JOIN account_calls a ON a.credentials_id = c.id
+        WHERE a.called_at > now() - c.rate_limit_period_s * interval '1 second'
+        GROUP BY c.id
+        HAVING count(*) >= c.rate_limit_jobs
     )
     SELECT id, source_id, source_item_id, tenant_id, credentials_id,
            command, priority, attempts
     FROM scraping_jobs
     WHERE status = 'pending'
+      AND source_id NOT IN (
+          SELECT s.id FROM sources s JOIN busy_accounts b ON b.id = s.credentials_id)
       AND (command <> 'download' OR (
           source_id NOT IN (SELECT id FROM paced)
           AND source_id NOT IN (
@@ -108,6 +120,7 @@ async def claim_next_pending_job(worker_id: str, *, pool: asyncpg.Pool) -> dict[
                 return None
             job = dict(row) if not isinstance(row, dict) else row
             await conn.execute(_CLAIM_UPDATE_SQL, worker_id, job["id"])
+            await db_record_call(job["id"], job["source_id"], conn=conn)
     return job
 
 
@@ -178,11 +191,12 @@ async def get_active_job_for_item(
 async def requeue_job(job_id: UUID, *, attempted: bool, pool: asyncpg.Pool) -> None:
     """Remet en attente un job qu'une panne a empêché d'aboutir.
 
-    `attempted` : la tâche avait commencé. Sinon l'essai ne compte pas, ni dans
-    le nombre d'essais ni dans le rythme de la chaîne : rien n'a été demandé à
-    la plateforme.
+    `attempted` : la tâche avait commencé. Sinon ni l'essai ni les rythmes ne
+    comptent : rien n'a été demandé à la plateforme.
     """
-    async with pool.acquire() as conn:
+    async with pool.acquire() as conn, conn.transaction():
+        if not attempted:
+            await db_forget_last_call(job_id, conn=conn)
         await conn.execute(
             f"""
             UPDATE scraping_jobs j

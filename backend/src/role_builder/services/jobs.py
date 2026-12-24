@@ -135,6 +135,7 @@ def _job(row: dict[str, Any]) -> Job:
         ),
         rate_limit_jobs=row["rate_limit_jobs"],
         rate_limit_period_s=row["rate_limit_period_s"],
+        next_download_at=row["next_download_at"],
         created_at=row["created_at"],
     )
 

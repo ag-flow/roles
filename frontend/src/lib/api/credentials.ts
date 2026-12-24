@@ -1,6 +1,7 @@
 import { api } from './client';
 import type {
   CredentialPlatform,
+  RateLimit,
   TestCredentialResult,
   UserCredential,
 } from '../types';
@@ -19,6 +20,13 @@ export async function createCredential(body: {
   return api<UserCredential>('/api/credentials', {
     method: 'POST',
     body: JSON.stringify(body),
+  });
+}
+
+export async function setAccountRateLimit(id: string, limit: RateLimit): Promise<UserCredential> {
+  return api<UserCredential>(`/api/credentials/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(limit),
   });
 }
 

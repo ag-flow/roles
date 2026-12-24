@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { listCredentials, deleteCredential, testCredential } from '@/lib/api/credentials';
-import type { CredentialPlatform, UserCredential } from '@/lib/types';
+import { listCredentials, deleteCredential, setAccountRateLimit, testCredential } from '@/lib/api/credentials';
+import type { CredentialPlatform, RateLimit, UserCredential } from '@/lib/types';
 import { AccountsList } from './AccountsList';
 import { AddAccountModal } from './AddAccountModal';
 
@@ -42,6 +42,11 @@ export default function SocialAccountsPage() {
     }
   };
 
+  const handleLimit = async (id: string, limit: RateLimit) => {
+    await setAccountRateLimit(id, limit);
+    await mutate();
+  };
+
   if (error) {
     return <p style={{ color: '#dc2626' }}>Erreur de chargement.</p>;
   }
@@ -61,6 +66,10 @@ export default function SocialAccountsPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+      <p style={{ margin: 0, color: '#6b7280', fontSize: 14 }}>
+        Un appel est une recherche de vidéos ou le téléchargement d’une vidéo. La limite d’un compte
+        vaut pour toutes ses chaînes réunies.
+      </p>
       {PLATFORMS.map(({ value, label }) => (
         <section key={value}>
           <div
@@ -92,6 +101,7 @@ export default function SocialAccountsPage() {
             credentials={grouped[value]}
             onTest={handleTest}
             onDelete={handleDelete}
+            onLimit={handleLimit}
           />
         </section>
       ))}

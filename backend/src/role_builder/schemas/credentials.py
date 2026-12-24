@@ -16,6 +16,8 @@ class UserCredentialOut(BaseModel):
     last_validated_at: datetime | None
     expires_at: datetime | None
     created_at: datetime
+    rate_limit_jobs: int | None = None
+    rate_limit_period_s: int | None = None
 
 
 class CreateCredentialRequest(BaseModel):

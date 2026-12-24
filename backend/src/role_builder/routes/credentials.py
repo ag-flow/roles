@@ -4,6 +4,7 @@ Routes :
 - GET  /api/credentials
 - POST /api/credentials
 - POST /api/credentials/{cred_id}/test
+- PATCH /api/credentials/{cred_id}
 - DELETE /api/credentials/{cred_id}
 
 Tous protégés par ``Depends(get_current_user)``.
@@ -29,6 +30,7 @@ from role_builder.schemas.credentials import (
     TestCredentialResponse,
     UserCredentialOut,
 )
+from role_builder.schemas.rate_limit import SetRateLimit
 from role_builder.schemas.user_secrets import cookies_platform
 from role_builder.services import credentials_validator
 from role_builder.services.secret_store import (
@@ -161,6 +163,26 @@ async def test_credential_endpoint(
         last_validated_at=now,
         error=result.get("error"),
     )
+
+
+@router.patch("/credentials/{cred_id}", response_model=UserCredentialOut)
+async def set_rate_limit_endpoint(
+    cred_id: UUID,
+    request: SetRateLimit,
+    user: CurrentUser = Depends(get_current_user),
+) -> UserCredentialOut:
+    """Règle le rythme d'un compte : recherches et téléchargements réunis."""
+    found = await creds_helper.db_set_rate_limit(
+        cred_id,
+        user_id=user.user_id,
+        jobs=request.rate_limit_jobs,
+        period_s=request.rate_limit_period_s,
+        pool=db_pool.pool,
+    )
+    row = await creds_helper.get_credential(cred_id, user_id=user.user_id, pool=db_pool.pool)
+    if not found or row is None:
+        raise HTTPException(status_code=404, detail="credential not found")
+    return UserCredentialOut(**row)
 
 
 @router.delete("/credentials/{cred_id}", status_code=204)

@@ -1,6 +1,7 @@
 'use client';
 
-import type { UserCredential, CredentialStatus } from '@/lib/types';
+import type { RateLimit, UserCredential, CredentialStatus } from '@/lib/types';
+import { RateLimitEditor } from '@/components/RateLimitEditor';
 import { StatusIndicator } from '@/components/StatusIndicator';
 import type { StatusKind } from '@/components/StatusIndicator';
 
@@ -8,7 +9,10 @@ interface Props {
   credentials: UserCredential[];
   onTest: (id: string) => void;
   onDelete: (id: string) => void;
+  onLimit: (id: string, limit: RateLimit) => Promise<void>;
 }
+
+const CALLS = { countLabel: 'Nombre d’appels', unit: 'appel(s)', plural: 'appels' };
 
 function formatDate(iso: string | null): string {
   if (!iso) return '—';
@@ -20,7 +24,7 @@ function toStatusKind(status: CredentialStatus): StatusKind {
   return status as StatusKind;
 }
 
-export function AccountsList({ credentials, onTest, onDelete }: Props) {
+export function AccountsList({ credentials, onTest, onDelete, onLimit }: Props) {
   if (credentials.length === 0) {
     return (
       <p style={{ fontSize: '0.875rem', color: '#6b7280' }}>Aucun compte configuré.</p>
@@ -44,6 +48,8 @@ export function AccountsList({ credentials, onTest, onDelete }: Props) {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
             padding: '0.75rem 1rem',
             borderTop: idx === 0 ? 'none' : '1px solid #e5e7eb',
           }}
@@ -67,6 +73,9 @@ export function AccountsList({ credentials, onTest, onDelete }: Props) {
               {c.expires_at !== null && (
                 <span>Expire : {formatDate(c.expires_at)}</span>
               )}
+            </div>
+            <div style={{ marginTop: 8, fontSize: 13 }}>
+              <RateLimitEditor value={c} onSave={(limit) => onLimit(c.id, limit)} counted={CALLS} />
             </div>
           </div>
 

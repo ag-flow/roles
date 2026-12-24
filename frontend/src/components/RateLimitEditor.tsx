@@ -4,14 +4,15 @@ import { useState } from 'react';
 import { describeError } from '@/lib/api/client';
 import type { RateLimit } from '@/lib/types';
 import { RateLimitFields, toDraft, toRateLimit } from './RateLimitFields';
-import type { RateLimitDraft } from './RateLimitFields';
+import type { CountedThing, RateLimitDraft } from './RateLimitFields';
 
 interface Props {
   value: RateLimit;
   onSave: (limit: RateLimit) => Promise<void>;
+  counted?: CountedThing;
 }
 
-export function RateLimitEditor({ value, onSave }: Props) {
+export function RateLimitEditor({ value, onSave, counted }: Props) {
   // null : rien en cours de saisie, l'écran suit la valeur enregistrée.
   const [edited, setEdited] = useState<RateLimitDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -34,7 +35,7 @@ export function RateLimitEditor({ value, onSave }: Props) {
 
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-      <RateLimitFields draft={edited ?? toDraft(value)} onChange={setEdited} />
+      <RateLimitFields draft={edited ?? toDraft(value)} onChange={setEdited} counted={counted} />
       {edited !== null && (
         <button
           type="button"

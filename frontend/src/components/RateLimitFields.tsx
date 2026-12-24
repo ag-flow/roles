@@ -37,12 +37,21 @@ export function toRateLimit(draft: RateLimitDraft): RateLimit | null {
 
 const FIELD = { padding: '4px 8px', fontSize: 13, border: '1px solid #d1d5db', borderRadius: 4 };
 
+/** Ce que le rythme compte. */
+export interface CountedThing {
+  countLabel: string;
+  unit: string;
+  plural: string;
+}
+const VIDEOS: CountedThing = { countLabel: 'Nombre de vidéos', unit: 'vidéo(s)', plural: 'vidéos' };
+
 interface Props {
   draft: RateLimitDraft;
   onChange: (draft: RateLimitDraft) => void;
+  counted?: CountedThing;
 }
 
-export function RateLimitFields({ draft, onChange }: Props) {
+export function RateLimitFields({ draft, onChange, counted = VIDEOS }: Props) {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
       <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -56,11 +65,11 @@ export function RateLimitFields({ draft, onChange }: Props) {
       {draft.enabled && (
         <>
           <input
-            type="number" min={1} max={MAX_JOBS} aria-label="Nombre de vidéos" value={draft.jobs}
+            type="number" min={1} max={MAX_JOBS} aria-label={counted.countLabel} value={draft.jobs}
             onChange={(e) => onChange({ ...draft, jobs: e.target.value })}
             style={{ ...FIELD, width: 64 }}
           />
-          <span>vidéo(s) toutes les</span>
+          <span>{counted.unit} toutes les</span>
           <input
             type="number" min={1} aria-label="Durée de la période" value={draft.every}
             onChange={(e) => onChange({ ...draft, every: e.target.value })}
@@ -75,7 +84,7 @@ export function RateLimitFields({ draft, onChange }: Props) {
           </select>
           {toRateLimit(draft) === null && (
             <span role="alert" style={{ color: '#dc2626' }}>
-              De 1 à {MAX_JOBS} vidéos, sur 30 jours au plus.
+              De 1 à {MAX_JOBS} {counted.plural}, sur 30 jours au plus.
             </span>
           )}
         </>

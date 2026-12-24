@@ -6,6 +6,7 @@ import { describeError } from '@/lib/api/client';
 import { getJob } from '@/lib/api/jobs';
 import type { Job } from '@/lib/api/jobs';
 import { JobActions } from './JobActions';
+import { NextDownload } from './NextDownload';
 import { VideoCard } from './VideoCard';
 import { REFRESH_MS, STATUS_COLORS, STATUS_LABELS, summarize } from './labels';
 
@@ -60,6 +61,9 @@ export function JobRow({ job, defaultOpen }: { job: Job; defaultOpen: boolean })
         {new Date(job.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}
         {' · '}
         {summarize(job)}
+        {job.status === 'in_progress' && job.next_download_at && (
+          <>{' · '}<NextDownload at={job.next_download_at} /></>
+        )}
       </div>
       {open && (
         <>

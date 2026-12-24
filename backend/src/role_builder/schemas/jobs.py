@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 
-from role_builder.schemas.rate_limit import RateLimit, RateLimitJobs, RateLimitPeriod
+from role_builder.schemas.rate_limit import SetRateLimit
 from role_builder.schemas.text import require_printable
 
 JobStatus = Literal["in_progress", "succeeded", "completed_with_failures", "failed"]
@@ -40,14 +40,8 @@ class SubmitJobRequest(BaseModel):
     ]
 
 
-class SetPaceRequest(RateLimit):
+class SetPaceRequest(SetRateLimit):
     """Rythme de téléchargement d'une chaîne ; deux nuls le retirent."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    # Sans valeur par défaut : une demande vide retirerait la limite par mégarde.
-    rate_limit_jobs: RateLimitJobs | None
-    rate_limit_period_s: RateLimitPeriod | None
 
 
 class JobCounts(BaseModel):
@@ -78,6 +72,9 @@ class Job(BaseModel):
     # Rythme de téléchargement ; sans effet sur un lien d'une seule vidéo.
     rate_limit_jobs: int | None
     rate_limit_period_s: int | None
+    # Au plus tôt, selon le rythme de la chaîne et du compte. None : aucune vidéo à
+    # télécharger, ou téléchargements suspendus le temps que les textes avancent.
+    next_download_at: datetime | None = None
     created_at: datetime
 
 

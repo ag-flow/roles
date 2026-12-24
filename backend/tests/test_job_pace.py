@@ -22,6 +22,9 @@ async def _age(pool: asyncpg.Pool, seconds: int) -> None:
     await pool.execute(
         "UPDATE scraping_jobs SET claimed_at = claimed_at - $1 * interval '1 second'", seconds
     )
+    await pool.execute(
+        "UPDATE account_calls SET called_at = called_at - $1 * interval '1 second'", seconds
+    )
 
 
 async def _set_pace(

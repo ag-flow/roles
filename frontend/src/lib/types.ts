@@ -29,7 +29,7 @@ export interface AppsResponse {
 export type CredentialPlatform = 'youtube' | 'instagram' | 'tiktok';
 export type CredentialStatus = 'active' | 'expired' | 'invalid' | 'revoked';
 
-export interface UserCredential {
+export interface UserCredential extends RateLimit {
   id: string;
   platform: CredentialPlatform;
   label: string | null;

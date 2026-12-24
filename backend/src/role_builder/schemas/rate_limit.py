@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 RateLimitJobs = Annotated[int, Field(ge=1, le=1000)]
 # 30 jours au plus : au-delà, la file passerait pour abandonnée.
@@ -22,3 +22,13 @@ class RateLimit(BaseModel):
         if (self.rate_limit_jobs is None) != (self.rate_limit_period_s is None):
             raise ValueError("rate_limit_jobs et rate_limit_period_s vont ensemble")
         return self
+
+
+class SetRateLimit(RateLimit):
+    """Réglage seul : les deux champs sont exigés, deux nuls retirent la limite."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Sans valeur par défaut : une demande vide retirerait la limite par mégarde.
+    rate_limit_jobs: RateLimitJobs | None
+    rate_limit_period_s: RateLimitPeriod | None

@@ -137,9 +137,10 @@ async def test_claim_next_pending_job_updates_when_row_found(
     stub_conn.fetchrow_return = job_row
     result = await scraping_jobs.claim_next_pending_job("worker-1", pool=stub_pool)
     assert result == job_row
-    # Both SELECT (fetchrow) and UPDATE (execute) called inside the transaction
+    # Prise, puis appel noté pour le rythme du compte, dans la même transaction.
     methods = [c[0] for c in stub_conn.calls]
-    assert methods == ["fetchrow", "execute"]
+    assert methods == ["fetchrow", "execute", "execute"]
+    assert "INSERT INTO account_calls" in stub_conn.calls[2][1]
     # SELECT FOR UPDATE SKIP LOCKED
     select_query = stub_conn.calls[0][1]
     assert "FOR UPDATE" in select_query

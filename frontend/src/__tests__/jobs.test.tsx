@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextDownload } from '@/app/jobs/NextDownload';
 import JobsPage from '@/app/jobs/page';
 import type { Job } from '@/lib/api/jobs';
 
@@ -8,7 +9,7 @@ const COUNTS = { total: 1, audio_ready: 0, succeeded: 0, failed: 0 };
 const JOB: Job = {
   id: 'j1', url: 'https://www.youtube.com/@chaine', platform: 'youtube', title: null,
   status: 'in_progress', error: null, counts: COUNTS, created_at: '2026-12-24T10:00:00Z',
-  rate_limit_jobs: 1, rate_limit_period_s: 300, searching: false,
+  rate_limit_jobs: 1, rate_limit_period_s: 300, searching: false, next_download_at: null,
 };
 const VIDEO = {
   id: 'v1', url: 'https://youtu.be/v1', title: 'Première', duration_s: 60,
@@ -296,5 +297,30 @@ describe('Travaux', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/api/transcription-keys')).toBe(true));
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('décompte le temps avant le prochain téléchargement', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-24T12:00:00Z') });
+    const { rerender } = render(<NextDownload at="2026-12-24T12:06:05Z" />);
+    expect(screen.getByRole('timer')).toHaveTextContent('Prochain téléchargement dans 6 min 05 s');
+
+    act(() => vi.advanceTimersByTime(65_000));
+    expect(screen.getByRole('timer')).toHaveTextContent('dans 5 min 00 s');
+    act(() => vi.advanceTimersByTime(300_000));
+    expect(screen.getByRole('timer')).toHaveTextContent('Prochain téléchargement imminent');
+
+    rerender(<NextDownload at="2026-12-24T14:10:00Z" />);
+    expect(screen.getByRole('timer')).toHaveTextContent('dans 2 h 03 min');
+    vi.useRealTimers();
+  });
+
+  it('montre le décompte sur un travail en cours, et rien quand aucune vidéo n’attend', async () => {
+    jobs = [
+      { ...JOB, next_download_at: new Date(Date.now() + 90_000).toISOString() },
+      { ...JOB, id: 'j2' },
+    ];
+    open();
+
+    expect(await screen.findAllByRole('timer')).toHaveLength(1);
   });
 });

@@ -143,6 +143,21 @@ async def update_credential_status(
             await conn.execute(query, cred_id, status)
 
 
+async def db_set_rate_limit(
+    cred_id: UUID, *, user_id: UUID, jobs: int | None, period_s: int | None, pool: asyncpg.Pool
+) -> bool:
+    """Règle le rythme d'un compte ; False s'il n'est pas à cette personne."""
+    result = await pool.execute(
+        "UPDATE user_credentials SET rate_limit_jobs = $3, rate_limit_period_s = $4, "
+        "updated_at = now() WHERE id = $1 AND user_id = $2",
+        cred_id,
+        user_id,
+        jobs,
+        period_s,
+    )
+    return result == "UPDATE 1"
+
+
 async def revoke_credential(cred_id: UUID, *, pool: asyncpg.Pool) -> None:
     """UPDATE status='revoked', updated_at=now() WHERE id=$1."""
     query = "UPDATE user_credentials SET status = 'revoked', updated_at = now() WHERE id = $1"
