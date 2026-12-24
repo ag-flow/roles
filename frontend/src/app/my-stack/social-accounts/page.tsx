@@ -68,7 +68,8 @@ export default function SocialAccountsPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       <p style={{ margin: 0, color: '#6b7280', fontSize: 14 }}>
         Un appel est une recherche de vidéos ou le téléchargement d’une vidéo. La limite d’un compte
-        vaut pour toutes ses chaînes réunies.
+        vaut pour toutes ses chaînes réunies. Les comptes d’un même réseau servent à tour de rôle.
+        Après 3 échecs de suite, un compte est mis de côté une heure.
       </p>
       {PLATFORMS.map(({ value, label }) => (
         <section key={value}>

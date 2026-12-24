@@ -18,6 +18,7 @@ class UserCredentialOut(BaseModel):
     created_at: datetime
     rate_limit_jobs: int | None = None
     rate_limit_period_s: int | None = None
+    paused_until: datetime | None = None
 
 
 class CreateCredentialRequest(BaseModel):

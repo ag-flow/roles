@@ -143,49 +143,6 @@ async def test_insert_user_credential_sends_insert_returns_uuid(
     assert args[7] is None  # expires_at
 
 
-async def test_list_credentials_without_platform_no_and_clause(
-    stub_conn: _StubConn, stub_pool: Any
-) -> None:
-    """list_credentials sans platform → query sans AND platform."""
-    from role_builder.db_helpers import credentials
-
-    user_id = uuid4()
-    rows = [{"id": uuid4(), "user_id": user_id, "platform": "youtube"}]
-    stub_conn.fetch_return = rows
-
-    result = await credentials.list_credentials(user_id=user_id, pool=stub_pool)
-
-    assert result == rows
-    method, query, args = stub_conn.calls[0]
-    assert method == "fetch"
-    assert "FROM user_credentials" in query
-    assert "user_id = $1" in query
-    assert "platform" not in query
-    assert "ORDER BY created_at DESC" in query
-    assert args == (user_id,)
-
-
-async def test_list_credentials_with_platform_adds_filter(
-    stub_conn: _StubConn, stub_pool: Any
-) -> None:
-    """list_credentials avec platform → query avec AND platform = $2."""
-    from role_builder.db_helpers import credentials
-
-    user_id = uuid4()
-    rows = [{"id": uuid4(), "user_id": user_id, "platform": "instagram"}]
-    stub_conn.fetch_return = rows
-
-    result = await credentials.list_credentials(
-        user_id=user_id, platform="instagram", pool=stub_pool
-    )
-
-    assert result == rows
-    method, query, args = stub_conn.calls[0]
-    assert method == "fetch"
-    assert "platform = $2" in query
-    assert args == (user_id, "instagram")
-
-
 async def test_get_credential_sends_select_with_id_and_user_id(
     stub_conn: _StubConn, stub_pool: Any
 ) -> None:

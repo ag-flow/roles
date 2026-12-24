@@ -1,8 +1,8 @@
 """CRUD asyncpg pour la table `scraping_jobs` (cf. migration 0005).
 
 `claim_next_pending_job` exécute en une seule transaction :
-1. SELECT ... FROM scraping_jobs WHERE status='pending' ... FOR UPDATE SKIP LOCKED
-2. UPDATE scraping_jobs SET status='claimed', claimed_by, claimed_at, attempts+1
+1. SELECT ... FOR UPDATE SKIP LOCKED : la vidéo, et le compte dont c'est le tour ;
+2. UPDATE status='claimed', puis note de l'appel.
 """
 
 from __future__ import annotations
@@ -12,14 +12,14 @@ from uuid import UUID
 
 import asyncpg
 
-from role_builder.db_helpers.account_calls import db_forget_last_call, db_record_call
+from role_builder.db_helpers.account_calls import ACCOUNTS, db_forget_last_call, db_record_call
 
 # Audios d'une même personne en attente de transcription, au-delà desquels ses
 # téléchargements patientent : sans clé, ou au ralenti, une grosse chaîne
 # remplirait le disque et ferait échouer les téléchargements de tout le monde.
 MAX_WAITING_AUDIOS = 20
 
-_SELECT_NEXT_SQL = """
+_SELECT_NEXT_SQL = f"""
     WITH held AS MATERIALIZED (
         SELECT r.user_id
         FROM transcription_jobs t
@@ -39,21 +39,27 @@ _SELECT_NEXT_SQL = """
           AND (SELECT count(*) FROM source_items i WHERE i.source_id = s.id) > 1
         GROUP BY s.id
         HAVING count(*) >= s.rate_limit_jobs
-    ), busy_accounts AS MATERIALIZED (
-        -- Toutes chaînes confondues, recherches comprises : la plateforme voit le compte.
-        SELECT c.id
-        FROM user_credentials c
-        JOIN account_calls a ON a.credentials_id = c.id
-        WHERE a.called_at > now() - c.rate_limit_period_s * interval '1 second'
-        GROUP BY c.id
-        HAVING count(*) >= c.rate_limit_jobs
+    ), accounts AS MATERIALIZED ({ACCOUNTS}
+    ), choice AS MATERIALIZED (
+        -- Le compte libre qui a servi il y a le plus longtemps : tous se relaient,
+        -- recherches et chaînes confondues. Aucun de libre : la chaîne attend.
+        SELECT w.source_id, count(a.id) > 0 AS has_account,
+               (array_agg(a.id ORDER BY a.last_call_at NULLS FIRST, a.created_at)
+                    FILTER (WHERE a.free_at <= now()))[1] AS account_id
+        FROM (SELECT DISTINCT source_id FROM scraping_jobs WHERE status = 'pending') w
+        JOIN sources s ON s.id = w.source_id
+        LEFT JOIN acquisition_requests r ON r.source_id = s.id
+        -- Jamais le compte d'autrui : ses vidéos privées deviendraient lisibles. Un
+        -- travail sans propriétaire garde le compte de sa soumission.
+        LEFT JOIN accounts a ON CASE WHEN r.user_id IS NULL THEN a.id = s.credentials_id
+                                     ELSE a.user_id = r.user_id AND a.platform = s.platform END
+        GROUP BY w.source_id
     )
-    SELECT id, source_id, source_item_id, tenant_id, credentials_id,
+    SELECT id, source_id, source_item_id, tenant_id, choice.account_id AS credentials_id,
            command, priority, attempts
-    FROM scraping_jobs
+    FROM scraping_jobs JOIN choice USING (source_id)
     WHERE status = 'pending'
-      AND source_id NOT IN (
-          SELECT s.id FROM sources s JOIN busy_accounts b ON b.id = s.credentials_id)
+      AND (choice.account_id IS NOT NULL OR NOT choice.has_account)
       AND (command <> 'download' OR (
           source_id NOT IN (SELECT id FROM paced)
           AND source_id NOT IN (
@@ -77,6 +83,7 @@ _CLAIM_UPDATE_SQL = """
     SET status = 'claimed',
         claimed_by = $1,
         claimed_at = now(),
+        credentials_id = $3,
         attempts = attempts + 1,
         updated_at = now()
     WHERE id = $2
@@ -119,8 +126,10 @@ async def claim_next_pending_job(worker_id: str, *, pool: asyncpg.Pool) -> dict[
             if row is None:
                 return None
             job = dict(row) if not isinstance(row, dict) else row
-            await conn.execute(_CLAIM_UPDATE_SQL, worker_id, job["id"])
-            await db_record_call(job["id"], job["source_id"], conn=conn)
+            account_id = job["credentials_id"]
+            await conn.execute(_CLAIM_UPDATE_SQL, worker_id, job["id"], account_id)
+            if account_id is not None:
+                await db_record_call(job["id"], account_id, conn=conn)
     return job
 
 
@@ -228,13 +237,7 @@ async def cancel_pending_claimed(source_id: UUID, *, pool: asyncpg.Pool) -> int:
 
 
 def _parse_update_count(execute_result: str) -> int:
-    parts = execute_result.split()
-    if len(parts) >= 2 and parts[0].upper() == "UPDATE":
-        try:
-            return int(parts[1])
-        except ValueError:
-            return 0
-    return 0
+    return int(execute_result.split()[-1])
 
 
 async def requeue_stale_jobs(*, pool: asyncpg.Pool) -> int:
@@ -256,13 +259,7 @@ async def requeue_stale_jobs(*, pool: asyncpg.Pool) -> int:
     """
     async with pool.acquire() as conn:
         result = await conn.execute(query)
-    parts = result.split()
-    if len(parts) >= 2 and parts[0].upper() == "UPDATE":
-        try:
-            return int(parts[1])
-        except ValueError:
-            return 0
-    return 0
+    return _parse_update_count(result)
 
 
 async def list_jobs(

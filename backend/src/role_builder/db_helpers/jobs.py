@@ -7,11 +7,14 @@ from uuid import UUID
 
 import asyncpg
 
+from role_builder.db_helpers.account_calls import ACCOUNTS, db_lift_pauses
 from role_builder.db_helpers.scraping_jobs import MAX_WAITING_AUDIOS
 
 # `next_download_at` reprend les règles de `claim_next_pending_job` : la N-ième prise
 # la plus récente libère la suivante une période plus tard.
-_SELECT_JOBS = """
+_SELECT_JOBS = f"""
+    WITH accounts AS MATERIALIZED ({ACCOUNTS}
+    )
     SELECT r.id, r.request_key, r.status, r.created_at, r.source_id, s.url, s.platform,
            s.status = 'discovered' AS search_completed,
            s.rate_limit_jobs, s.rate_limit_period_s,
@@ -36,14 +39,12 @@ _SELECT_JOBS = """
                             AND j.claimed_at IS NOT NULL
                           ORDER BY j.claimed_at DESC OFFSET s.rate_limit_jobs - 1 LIMIT 1)
                         + s.rate_limit_period_s * interval '1 second' END,
-                    (SELECT a.called_at FROM account_calls a
-                      WHERE a.credentials_id = c.id
-                      ORDER BY a.called_at DESC OFFSET c.rate_limit_jobs - 1 LIMIT 1)
-                    + c.rate_limit_period_s * interval '1 second')
+                    -- Le premier compte libre prend la vidéo.
+                    (SELECT min(a.free_at) FROM accounts a
+                      WHERE a.user_id = r.user_id AND a.platform = s.platform))
            END AS next_download_at
     FROM acquisition_requests r
     JOIN sources s ON s.id = r.source_id
-    LEFT JOIN user_credentials c ON c.id = s.credentials_id
     CROSS JOIN LATERAL (
         SELECT count(*) AS total,
                count(*) FILTER (WHERE i.selected) AS selected,
@@ -132,6 +133,7 @@ async def db_retry_job(job_id: UUID, *, credentials_id: UUID | None, pool: async
     relancent pas deux fois.
     """
     async with pool.acquire() as conn, conn.transaction():
+        await db_lift_pauses(job_id, conn=conn)
         await conn.execute(
             "UPDATE sources SET credentials_id = $2, updated_at = now() "
             "WHERE id = (SELECT source_id FROM acquisition_requests WHERE id = $1)",

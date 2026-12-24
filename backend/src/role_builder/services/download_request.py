@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import asyncpg
 import structlog
@@ -37,16 +38,14 @@ async def build_request(
         request["url"] = item["url"]
         request["item_id"] = item["platform_item_id"]
         request["prefix"] = f"{job['tenant_id']}/v2/{source['id']}/"
-    cookies = await _resolve_cookies(source, pool=pool)
+    cookies = await _resolve_cookies(source["platform"], job.get("credentials_id"), pool=pool)
     if cookies:
         request["cookies_b64"] = cookies
     return request
 
 
-async def _resolve_cookies(source: dict[str, Any], *, pool: asyncpg.Pool) -> str:
-    """Cookies du compte lié à la source, sinon ceux de l'instance ; vide sans compte."""
-    platform = source["platform"]
-    credential_id = source.get("credentials_id")
+async def _resolve_cookies(platform: str, credential_id: UUID | None, *, pool: asyncpg.Pool) -> str:
+    """Cookies du compte dont c'est le tour, sinon ceux de l'instance ; vide sans compte."""
     credential = (
         await get_credential_by_id(credential_id, pool=pool) if credential_id is not None else None
     )

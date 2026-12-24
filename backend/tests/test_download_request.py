@@ -89,8 +89,8 @@ async def test_account_cookies_win_over_the_instance_ones(monkeypatch: pytest.Mo
     monkeypatch.setattr(download_request, "get_credential_by_id", fake_credential)
     monkeypatch.setattr(download_request, "get_secret_store", lambda: _Store())
 
-    with_account = await build_request(_job(), _source(credentials_id=cred_id), pool=object())
-    without = await build_request(_job(), _source(credentials_id=None), pool=object())
+    with_account = await build_request(_job(credentials_id=cred_id), _source(), pool=object())
+    without = await build_request(_job(credentials_id=None), _source(), pool=object())
 
     assert with_account["cookies_b64"] == "du-compte"
     assert without["cookies_b64"] == "de-l-instance"

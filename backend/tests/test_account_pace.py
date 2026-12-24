@@ -105,20 +105,6 @@ async def test_owner_sets_and_removes_the_limit(
     assert await pool.fetchval("SELECT count(*) FROM user_credentials WHERE rate_limit_jobs > 0") == 0
 
 
-async def test_call_counts_for_the_account_that_really_serves(
-    client: httpx.AsyncClient, pool: asyncpg.Pool
-) -> None:
-    await _account(pool, None, None)
-    await _submit(client, "https://www.youtube.com/@un")
-    # Une relance a rattaché la chaîne à un autre compte après la création du job.
-    current = await _account(pool, 1, 60)
-    await pool.execute("UPDATE sources SET credentials_id = $1", current)
-    await _submit(client, "https://www.youtube.com/@deux")
-
-    assert await _claim(pool) is not None
-    assert await _claim(pool) is None
-
-
 async def test_interrupted_call_counts_and_one_never_sent_does_not(
     client: httpx.AsyncClient, pool: asyncpg.Pool
 ) -> None:

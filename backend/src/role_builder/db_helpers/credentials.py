@@ -9,6 +9,7 @@ from uuid import UUID
 import asyncpg
 
 from role_builder.config import settings
+from role_builder.db_helpers.account_calls import ACCOUNTS
 
 
 def get_cookies_b64(platform: str) -> str:
@@ -72,20 +73,22 @@ async def list_credentials(
     platform: str | None = None,
     pool: asyncpg.Pool,
 ) -> list[dict[str, Any]]:
-    """SELECT user_credentials WHERE user_id=$1 [AND platform=$2] ORDER BY created_at DESC."""
-    if platform is not None:
-        query = (
-            "SELECT * FROM user_credentials "
-            "WHERE user_id = $1 AND platform = $2 "
-            "ORDER BY created_at DESC"
-        )
-        async with pool.acquire() as conn:
-            rows = await conn.fetch(query, user_id, platform)
-    else:
-        query = "SELECT * FROM user_credentials WHERE user_id = $1 ORDER BY created_at DESC"
-        async with pool.acquire() as conn:
-            rows = await conn.fetch(query, user_id)
-    return [dict(r) if not isinstance(r, dict) else r for r in rows]
+    """Comptes d'une personne, le dernier ajouté d'abord.
+
+    `paused_until` : fin de la mise de côté après des échecs de suite, sinon None.
+    """
+    rows = await pool.fetch(
+        f"""
+        WITH accounts AS ({ACCOUNTS})
+        SELECT c.*, CASE WHEN a.paused_until > now() THEN a.paused_until END AS paused_until
+        FROM user_credentials c LEFT JOIN accounts a ON a.id = c.id
+        WHERE c.user_id = $1 AND ($2::text IS NULL OR c.platform = $2)
+        ORDER BY c.created_at DESC
+        """,
+        user_id,
+        platform,
+    )
+    return [dict(row) for row in rows]
 
 
 async def get_credential(

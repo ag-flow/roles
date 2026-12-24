@@ -132,6 +132,7 @@ async def test_claim_next_pending_job_updates_when_row_found(
         "source_id": uuid4(),
         "command": "discover",
         "tenant_id": uuid4(),
+        "credentials_id": uuid4(),
         "priority": 0,
     }
     stub_conn.fetchrow_return = job_row
@@ -151,7 +152,7 @@ async def test_claim_next_pending_job_updates_when_row_found(
     assert "UPDATE scraping_jobs" in update_query
     assert "claimed" in update_query
     assert "worker-1" in update_args
-    assert job_id in update_args
+    assert {job_id, job_row["credentials_id"]} <= set(update_args)
 
 
 async def test_list_jobs_filters_by_status_and_limit(stub_conn: _StubConn, stub_pool: Any) -> None:

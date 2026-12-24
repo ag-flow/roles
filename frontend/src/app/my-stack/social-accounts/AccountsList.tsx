@@ -74,6 +74,12 @@ export function AccountsList({ credentials, onTest, onDelete, onLimit }: Props) 
                 <span>Expire : {formatDate(c.expires_at)}</span>
               )}
             </div>
+            {c.paused_until && (
+              <div role="status" style={{ marginTop: 6, fontSize: 13, color: '#b45309' }}>
+                Mis de côté jusqu’au {formatDate(c.paused_until)} : 3 échecs de suite. Vérifiez ce
+                compte dans votre navigateur.
+              </div>
+            )}
             <div style={{ marginTop: 8, fontSize: 13 }}>
               <RateLimitEditor value={c} onSave={(limit) => onLimit(c.id, limit)} counted={CALLS} />
             </div>

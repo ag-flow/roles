@@ -22,6 +22,8 @@ from role_builder.db_helpers import acquisition_requests as ar
 from role_builder.db_helpers import scraping_jobs as sj
 from role_builder.db_helpers import source_items
 from role_builder.db_helpers import sources as sm
+from role_builder.db_helpers.account_calls import db_record_outcome
+from role_builder.services.account_blame import is_account_to_blame
 from role_builder.services.audio_sweeper import check_disk_guard
 from role_builder.services.download_request import RequestError, build_request
 from role_builder.services.downloader_client import (
@@ -111,6 +113,9 @@ class ScraperOrchestrator:
             )
             return
 
+        if job["credentials_id"] is not None:
+            failed = returncode != 0 and is_account_to_blame(reason)
+            await db_record_outcome(job_id, failed=failed, pool=self._pool)
         if returncode == 0:
             await sj.mark_job_done(job_id, pool=self._pool)
         else:

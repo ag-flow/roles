@@ -5,7 +5,7 @@ import SocialAccountsPage from '@/app/my-stack/social-accounts/page';
 
 const ACCOUNT = {
   id: 'c1', platform: 'instagram', label: 'Compte secondaire', status: 'active', last_validated_at: null,
-  expires_at: null, created_at: '2026-12-24T10:00:00Z', rate_limit_jobs: null, rate_limit_period_s: null,
+  expires_at: null, paused_until: null as string | null, created_at: '2026-12-24T10:00:00Z', rate_limit_jobs: null, rate_limit_period_s: null,
 };
 const patches: { url: string; body: unknown }[] = [];
 let accounts: unknown[] = [];
@@ -42,5 +42,16 @@ describe('Rythme d’un compte', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Enregistrer le rythme' })).not.toBeInTheDocument());
     expect(patches).toEqual([{ url: '/api/credentials/c1', body: { rate_limit_jobs: 10, rate_limit_period_s: 60 } }]);
     expect(screen.getByLabelText('Nombre d’appels')).toHaveValue(10);
+  });
+
+  it('signale un compte mis de côté', async () => {
+    accounts = [ACCOUNT, { ...ACCOUNT, id: 'c2', paused_until: '2026-12-24T15:26:00Z' }];
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <SocialAccountsPage />
+      </SWRConfig>,
+    );
+
+    expect(await screen.findAllByText(/Mis de côté jusqu’au/)).toHaveLength(1);
   });
 });
