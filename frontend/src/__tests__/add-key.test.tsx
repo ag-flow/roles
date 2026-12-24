@@ -93,6 +93,22 @@ describe('AddKeyModal', () => {
     expect(await screen.findByLabelText('Clé API')).toBeInTheDocument();
   });
 
+  it.each([
+    ['openai-whisper', 'OpenAI Whisper', 'platform.openai.com'],
+    ['deepgram', 'Deepgram', 'console.deepgram.com'],
+    ['assemblyai', 'AssemblyAI', 'www.assemblyai.com'],
+    ['speechmatics', 'Speechmatics', 'portal.speechmatics.com'],
+  ])('donne le lien du site où créer la clé : %s', async (service, name, host) => {
+    secrets = [];
+    open();
+    fireEvent.change(await screen.findByLabelText('Service'), { target: { value: service } });
+
+    const link = screen.getByRole('link', { name: new RegExp(name) });
+    expect(new URL(link.getAttribute('href') ?? '').host).toBe(host);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
   it('revient à la liste en refermant la saisie', async () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Saisir une nouvelle clé' }));

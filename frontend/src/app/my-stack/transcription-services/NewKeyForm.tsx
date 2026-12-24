@@ -1,11 +1,11 @@
 'use client';
 
-import { SECRET_TYPE_LABELS, TRANSCRIPTION_SECRET_TYPES } from '@/lib/api/secrets';
-import type { SecretType } from '@/lib/api/secrets';
+import { API_KEY_PAGES, SECRET_TYPE_LABELS, TRANSCRIPTION_SECRET_TYPES } from '@/lib/api/secrets';
+import type { TranscriptionSecretType } from '@/lib/api/secrets';
 import type { Wallet } from '@/lib/api/wallets';
 
 export interface NewKey {
-  service: SecretType;
+  service: TranscriptionSecretType;
   value: string;
   // null = pas encore choisi : le premier coffre, sinon la base chiffrée.
   storage: string | null;
@@ -32,11 +32,11 @@ const CAPTION = { display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 5
 export function NewKeyForm({ newKey, wallets, onChange }: Props) {
   return (
     <div style={{ border: '1px solid #bfdbfe', background: '#eff6ff', borderRadius: 4, padding: 12, marginBottom: 12 }}>
-      <label style={{ display: 'block', marginBottom: 12 }}>
+      <label style={{ display: 'block', marginBottom: 6 }}>
         <span style={CAPTION}>Service</span>
         <select
           value={newKey.service}
-          onChange={(e) => onChange({ ...newKey, service: e.target.value as SecretType })}
+          onChange={(e) => onChange({ ...newKey, service: e.target.value as TranscriptionSecretType })}
           style={FIELD}
         >
           {TRANSCRIPTION_SECRET_TYPES.map((t) => (
@@ -44,6 +44,15 @@ export function NewKeyForm({ newKey, wallets, onChange }: Props) {
           ))}
         </select>
       </label>
+
+      <a
+        href={API_KEY_PAGES[newKey.service]}
+        target="_blank"
+        rel="noopener noreferrer"
+        style={{ display: 'inline-block', marginBottom: 12, fontSize: 13, color: '#1d4ed8' }}
+      >
+        Créer une clé sur le site {SECRET_TYPE_LABELS[newKey.service]} ↗
+      </a>
 
       <label style={{ display: 'block' }}>
         <span style={CAPTION}>Clé API</span>

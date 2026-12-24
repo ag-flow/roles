@@ -35,7 +35,7 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const transcriptionSecrets = (secrets ?? []).filter((s) =>
-    TRANSCRIPTION_SECRET_TYPES.includes(s.secret_type),
+    TRANSCRIPTION_SECRET_TYPES.some((t) => t === s.secret_type),
   );
 
   const effectiveSecretId = secretId !== '' ? secretId : transcriptionSecrets[0]?.id ?? '';

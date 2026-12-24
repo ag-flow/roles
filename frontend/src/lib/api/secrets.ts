@@ -9,6 +9,11 @@ export type SecretType =
   | 'instagram-cookies'
   | 'tiktok-cookies';
 
+export type TranscriptionSecretType = Exclude<
+  SecretType,
+  'youtube-cookies' | 'instagram-cookies' | 'tiktok-cookies'
+>;
+
 export type SecretStorage = 'local' | 'wallet';
 
 export type SecretStatus = 'active' | 'invalid' | 'revoked';
@@ -33,12 +38,21 @@ export const SECRET_TYPE_LABELS: Record<SecretType, string> = {
   'tiktok-cookies': 'Cookies TikTok',
 };
 
-export const TRANSCRIPTION_SECRET_TYPES: SecretType[] = [
+export const TRANSCRIPTION_SECRET_TYPES: TranscriptionSecretType[] = [
   'openai-whisper',
   'deepgram',
   'assemblyai',
   'speechmatics',
 ];
+
+// Deepgram et AssemblyAI ne documentent pas l'adresse directe de leur page de clés :
+// le lien mène à l'accueil de leur console, plutôt qu'à une adresse devinée.
+export const API_KEY_PAGES: Record<TranscriptionSecretType, string> = {
+  'openai-whisper': 'https://platform.openai.com/api-keys',
+  deepgram: 'https://console.deepgram.com/',
+  assemblyai: 'https://www.assemblyai.com/dashboard/home',
+  speechmatics: 'https://portal.speechmatics.com/api-keys',
+};
 
 export async function listSecrets(secretType?: SecretType): Promise<Secret[]> {
   const qs = secretType ? `?secret_type=${secretType}` : '';
