@@ -13,10 +13,34 @@ from uuid import UUID
 import asyncpg
 
 from role_builder.db_helpers.account_calls import ACCOUNTS, db_forget_last_call, db_record_call
+from role_builder.db_helpers.source_items import VIDEO_ORDER
 
-# Le plus ancien d'abord. `id` départage les vidéos d'une chaîne, mises en file au même
-# instant : sans lui, celle annoncée comme prochaine ne serait pas celle qui part.
-QUEUE_ORDER = "priority DESC, created_at ASC, id ASC"
+# Chaînes qui attendent la fin d'une chaîne plus ancienne de la même personne, sur la
+# même plateforme. Une vidéo seule n'attend pas et ne fait pas attendre : derrière une
+# grosse chaîne, elle patienterait des heures.
+WAITING_CHAINS = """
+    SELECT r.source_id
+    FROM acquisition_requests r
+    JOIN sources s ON s.id = r.source_id
+    WHERE EXISTS (SELECT 1 FROM source_items i WHERE i.source_id = r.source_id OFFSET 1)
+      AND EXISTS (SELECT 1 FROM scraping_jobs j
+                   WHERE j.source_id = r.source_id AND j.command = 'download'
+                     AND j.status = 'pending')
+      AND EXISTS (
+          SELECT 1 FROM acquisition_requests e
+          JOIN sources es ON es.id = e.source_id
+          WHERE e.user_id = r.user_id AND es.platform = s.platform
+            AND (e.created_at, e.id) < (r.created_at, r.id)
+            -- Une recherche sans tâche vivante n'aboutira pas : elle bloquerait à jamais.
+            AND ((e.status = 'discovering' AND EXISTS (
+                SELECT 1 FROM scraping_jobs j
+                WHERE j.source_id = e.source_id AND j.command = 'discover'
+                  AND j.status IN ('pending', 'claimed', 'processing'))) OR (
+                EXISTS (SELECT 1 FROM source_items i WHERE i.source_id = e.source_id OFFSET 1)
+                AND EXISTS (SELECT 1 FROM scraping_jobs j
+                             WHERE j.source_id = e.source_id AND j.command = 'download'
+                               AND j.status = 'pending'))))
+"""
 
 # Audios d'une même personne en attente de transcription, au-delà desquels ses
 # téléchargements patientent : sans clé, ou au ralenti, une grosse chaîne
@@ -43,6 +67,7 @@ _SELECT_NEXT_SQL = f"""
           AND (SELECT count(*) FROM source_items i WHERE i.source_id = s.id) > 1
         GROUP BY s.id
         HAVING count(*) >= s.rate_limit_jobs
+    ), waiting AS MATERIALIZED ({WAITING_CHAINS}
     ), accounts AS MATERIALIZED ({ACCOUNTS}
     ), choice AS MATERIALIZED (
         -- Le compte libre qui a servi il y a le plus longtemps : tous se relaient,
@@ -59,18 +84,30 @@ _SELECT_NEXT_SQL = f"""
                                      ELSE a.user_id = r.user_id AND a.platform = s.platform END
         GROUP BY w.source_id
     )
-    SELECT id, source_id, source_item_id, tenant_id, choice.account_id AS credentials_id,
-           command, priority, attempts
-    FROM scraping_jobs JOIN choice USING (source_id)
-    WHERE status = 'pending'
+    SELECT j.id, j.source_id, j.source_item_id, j.tenant_id,
+           choice.account_id AS credentials_id, j.command, j.priority, j.attempts
+    FROM scraping_jobs j
+    JOIN choice ON choice.source_id = j.source_id
+    LEFT JOIN acquisition_requests q ON q.source_id = j.source_id
+    LEFT JOIN source_items i ON i.id = j.source_item_id
+    WHERE j.status = 'pending'
+      -- Une grosse chaîne met des secondes à entrer dans la file : servie avant la fin,
+      -- elle ne donnerait pas sa vidéo la plus récente.
+      AND (j.command = 'discover' OR q.status IS DISTINCT FROM 'discovering')
       AND (choice.account_id IS NOT NULL OR NOT choice.has_account)
-      AND (command <> 'download' OR (
-          source_id NOT IN (SELECT id FROM paced)
-          AND source_id NOT IN (
+      AND (j.command <> 'download' OR (
+          j.source_id NOT IN (SELECT id FROM paced)
+          AND j.source_id NOT IN (SELECT source_id FROM waiting)
+          AND j.source_id NOT IN (
               SELECT r.source_id FROM acquisition_requests r JOIN held USING (user_id)
               WHERE r.source_id IS NOT NULL)))
-    ORDER BY {QUEUE_ORDER}
-    FOR UPDATE OF scraping_jobs SKIP LOCKED
+    -- Les recherches d'abord : brèves, elles montrent la liste d'un nouveau travail sans
+    -- attendre une grosse chaîne. Une vidéo seule passe aussi devant les chaînes. Puis
+    -- le travail soumis en premier.
+    ORDER BY j.priority DESC, (j.command = 'discover') DESC,
+             EXISTS (SELECT 1 FROM source_items x WHERE x.source_id = j.source_id OFFSET 1),
+             COALESCE(q.created_at, j.created_at), q.id, {VIDEO_ORDER}, j.id
+    FOR UPDATE OF j SKIP LOCKED
     LIMIT 1
 """
 

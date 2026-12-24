@@ -242,6 +242,8 @@ async def test_link_of_a_video_in_a_playlist_lists_only_that_video(
     await _run(audio_dir, command="discover", url="https://www.youtube.com/watch?v=abc&list=PL1")
 
     assert "--no-playlist" in log.read_text().splitlines()
+    # Sans elle, une chaîne YouTube arrive sans aucune date.
+    assert "youtubetab:approximate_date" in log.read_text().splitlines()
 
 
 async def test_download_targets_the_requested_video(fake_yt_dlp: Install, audio_dir: Path) -> None:

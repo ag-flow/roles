@@ -47,6 +47,13 @@ Plusieurs comptes d'un même réseau servent à tour de rôle, celui qui a servi
 d'abord. Après 3 échecs de suite, un compte est mis de côté une heure ; relancer un travail le réessaie
 aussitôt. Si aucun compte n'est libre, la vidéo attend.
 
+## Ordre des téléchargements
+
+Une chaîne part de sa vidéo la plus récente vers la plus ancienne (les Shorts YouTube, sans date, en
+dernier). Sur une même plateforme, une chaîne attend que celles soumises avant elle aient lancé tous leurs
+téléchargements : `waiting_for_previous` vaut alors `true`. Les plateformes avancent en parallèle, et une
+vidéo envoyée seule passe devant les chaînes.
+
 ## Durées de conservation
 
 « Ma stack › Conservation » règle, pour tout le serveur, combien de temps sont gardés les audios et les

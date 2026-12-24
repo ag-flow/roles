@@ -6,6 +6,7 @@ import { describeError } from '@/lib/api/client';
 import { getJob } from '@/lib/api/jobs';
 import type { Job } from '@/lib/api/jobs';
 import { JobActions } from './JobActions';
+import { JobProgress } from './JobProgress';
 import { NextDownload } from './NextDownload';
 import { VideoCard } from './VideoCard';
 import { REFRESH_MS, describeStatus, summarize } from './labels';
@@ -52,7 +53,10 @@ export function JobRow({ job, defaultOpen }: { job: Job; defaultOpen: boolean })
         }}
       >
         <span style={{ minWidth: 0, overflowWrap: 'anywhere', fontWeight: 500, fontSize: 14 }}>
-          {open ? '▾' : '▸'} {job.title ?? job.url}
+          <span aria-hidden style={{ display: 'inline-block', width: 20, fontSize: 18, lineHeight: 1, color: '#2563eb' }}>
+            {open ? '▾' : '▸'}
+          </span>
+          {job.title ?? job.url}
         </span>
         <span style={{ color: status.color, fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap' }}>
           {status.label}
@@ -62,16 +66,13 @@ export function JobRow({ job, defaultOpen }: { job: Job; defaultOpen: boolean })
         {new Date(job.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}
         {' · '}
         {summarize(job)}
+        {job.status === 'in_progress' && job.waiting_for_previous && ' · En attente de la chaîne précédente'}
         {job.status === 'in_progress' && job.next_download_at && (
           <>{' · '}<NextDownload at={job.next_download_at} /></>
         )}
       </div>
-      {open && (
-        <>
-          <JobActions job={job} />
-          <JobVideos jobId={job.id} />
-        </>
-      )}
+      <JobActions job={job} />
+      {open ? <JobVideos jobId={job.id} /> : <JobProgress job={job} />}
     </li>
   );
 }

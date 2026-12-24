@@ -143,6 +143,7 @@ async def _discover(request: TaskRequest) -> AsyncIterator[Event]:
         "--dump-json",
         # Écrit chaque vidéo dès qu'elle est lue, sans attendre la fin de la liste.
         "--lazy-playlist",
+        *PLATFORMS[request.platform].listing_options,
     ]
     async for step in _yt_dlp(request, args, _parse_items):
         if not isinstance(step, Result):

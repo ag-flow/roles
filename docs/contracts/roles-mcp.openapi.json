@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "roles — service de transcription (MCP et REST)",
-    "version": "4.5.0",
+    "version": "4.6.0",
     "summary": "Contrat des tools roles__* et de l'API REST des travaux.",
     "description": "Deux surfaces, le même propriétaire : la **clé d'API personnelle** présentée désigne la personne, dont on ne voit que les travaux.\n\n**MCP streamable-http** (`POST /mcp`) : le chemin HTTP n'est que le tunnel, le contrat est la paire de schémas `*Input` / `*Output` de chaque outil, dans `components.schemas`. Serveur sans session ; pas de `GET`.\n- `roles__submit_job` : envoyer une vidéo ou une chaîne ;\n- `roles__get_result` : lire un travail, ou une de ses vidéos, par son id.\nUn refus est rendu en erreur d'outil MCP (`isError`), dont le texte commence par le code : `UNKNOWN_ID`, `RESULT_EXPIRED`, `INVALID_URL`, `UNSUPPORTED_PLATFORM`.\n\nCe qui ne changera pas sans rupture annoncée : le résultat d'une vidéo se lit par id, autant de fois que voulu, jusqu'à `expires_at`.\n\n**Ruptures de la 4.0.0** : le jeton partagé `MCP_AUTH_TOKEN` n'est plus accepté, il faut une clé d'API personnelle ; les huit anciens outils sont supprimés — `roles__submit_acquisition` est remplacé par `roles__submit_job`, `roles__get_result` prend `id` (et non `item_id`) et accepte aussi un travail, les six autres n'ont pas de remplaçant (relancer : `POST /api/jobs/{job_id}/retry`).\n\nDécisions : `docs/specs/v3/00-cadrage-service-de-transcription.md`.",
     "license": {
@@ -885,7 +885,8 @@
           "created_at",
           "rate_limit_jobs",
           "rate_limit_period_s",
-          "next_download_at"
+          "next_download_at",
+          "waiting_for_previous"
         ],
         "properties": {
           "id": {
@@ -983,7 +984,11 @@
               "null"
             ],
             "format": "date-time",
-            "description": "Au plus tôt, selon le rythme de la chaîne et le premier compte libre ; une heure passée veut dire imminent. Null : aucune vidéo n'attend son téléchargement, ou ils sont suspendus le temps que les transcriptions avancent."
+            "description": "Au plus tôt, selon le rythme de la chaîne et le premier compte libre ; une heure passée veut dire imminent. Null : aucune vidéo n'attend son téléchargement, une chaîne plus ancienne passe avant, ou ils sont suspendus le temps que les transcriptions avancent."
+          },
+          "waiting_for_previous": {
+            "type": "boolean",
+            "description": "Vrai tant qu'une chaîne plus ancienne de la même personne, sur la même plateforme, a encore des vidéos à télécharger. Une vidéo envoyée seule n'attend pas."
           }
         }
       },
@@ -1081,7 +1086,8 @@
           "videos",
           "rate_limit_jobs",
           "rate_limit_period_s",
-          "next_download_at"
+          "next_download_at",
+          "waiting_for_previous"
         ],
         "properties": {
           "id": {
@@ -1186,7 +1192,11 @@
               "null"
             ],
             "format": "date-time",
-            "description": "Au plus tôt, selon le rythme de la chaîne et le premier compte libre ; une heure passée veut dire imminent. Null : aucune vidéo n'attend son téléchargement, ou ils sont suspendus le temps que les transcriptions avancent."
+            "description": "Au plus tôt, selon le rythme de la chaîne et le premier compte libre ; une heure passée veut dire imminent. Null : aucune vidéo n'attend son téléchargement, une chaîne plus ancienne passe avant, ou ils sont suspendus le temps que les transcriptions avancent."
+          },
+          "waiting_for_previous": {
+            "type": "boolean",
+            "description": "Vrai tant qu'une chaîne plus ancienne de la même personne, sur la même plateforme, a encore des vidéos à télécharger. Une vidéo envoyée seule n'attend pas."
           }
         }
       },
@@ -1250,7 +1260,8 @@
           "rate_limit_jobs",
           "rate_limit_period_s",
           "next_offset",
-          "next_download_at"
+          "next_download_at",
+          "waiting_for_previous"
         ],
         "properties": {
           "id": {
@@ -1363,7 +1374,11 @@
               "null"
             ],
             "format": "date-time",
-            "description": "Au plus tôt, selon le rythme de la chaîne et le premier compte libre ; une heure passée veut dire imminent. Null : aucune vidéo n'attend son téléchargement, ou ils sont suspendus le temps que les transcriptions avancent."
+            "description": "Au plus tôt, selon le rythme de la chaîne et le premier compte libre ; une heure passée veut dire imminent. Null : aucune vidéo n'attend son téléchargement, une chaîne plus ancienne passe avant, ou ils sont suspendus le temps que les transcriptions avancent."
+          },
+          "waiting_for_previous": {
+            "type": "boolean",
+            "description": "Vrai tant qu'une chaîne plus ancienne de la même personne, sur la même plateforme, a encore des vidéos à télécharger. Une vidéo envoyée seule n'attend pas."
           }
         }
       }

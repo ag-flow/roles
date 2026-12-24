@@ -150,7 +150,6 @@ async def _transcribe_again(conn: asyncpg.Connection, transcriptions: list[UUID]
 
 async def _download_again(conn: asyncpg.Connection, source_id: UUID) -> None:
     # `selected` : la pause a pu tomber pendant la mise en file de la chaîne.
-    # `created_at` décalé : la file sert dans l'ordre, et la chaîne garde le sien.
     await conn.execute(
         f"""
         WITH reset AS (
@@ -160,13 +159,11 @@ async def _download_again(conn: asyncpg.Connection, source_id: UUID) -> None:
               AND NOT EXISTS (
                   SELECT 1 FROM transcription_jobs t
                   WHERE t.source_item_id = i.id AND t.status IN ('pending', 'claimed', 'done'))
-            RETURNING i.id, i.source_id, i.tenant_id, i.published_at
+            RETURNING i.id, i.source_id, i.tenant_id
         )
         INSERT INTO scraping_jobs
-            (source_id, source_item_id, tenant_id, credentials_id, command, status, created_at)
-        SELECT reset.source_id, reset.id, reset.tenant_id, s.credentials_id, 'download', 'pending',
-               now() + interval '1 microsecond'
-                       * row_number() OVER (ORDER BY reset.published_at DESC NULLS LAST, reset.id)
+            (source_id, source_item_id, tenant_id, credentials_id, command, status)
+        SELECT reset.source_id, reset.id, reset.tenant_id, s.credentials_id, 'download', 'pending'
         FROM reset JOIN sources s ON s.id = reset.source_id
         WHERE NOT EXISTS (
             SELECT 1 FROM scraping_jobs j

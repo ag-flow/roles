@@ -57,7 +57,7 @@ async def test_each_channel_follows_its_own_pace(
     await _submit(client, CHANNEL)
     await _discover(pool, 2)
     first = await _claim(pool)
-    await _submit(client, "https://www.youtube.com/@autre")
+    await _submit(client, "https://www.tiktok.com/@autre")
     await _discover(pool, 2)
 
     second = await _claim(pool)

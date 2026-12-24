@@ -73,8 +73,10 @@ class Job(BaseModel):
     rate_limit_jobs: int | None
     rate_limit_period_s: int | None
     # Au plus tôt, selon le rythme de la chaîne et du compte. None : aucune vidéo à
-    # télécharger, ou téléchargements suspendus le temps que les textes avancent.
+    # télécharger, chaîne précédente en cours, ou téléchargements suspendus le temps que les textes avancent.
     next_download_at: datetime | None = None
+    # Vrai tant qu'une chaîne plus ancienne de la même plateforme n'est pas téléchargée.
+    waiting_for_previous: bool = False
     created_at: datetime
 
 

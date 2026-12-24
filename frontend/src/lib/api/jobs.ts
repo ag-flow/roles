@@ -17,6 +17,8 @@ export interface Job extends RateLimit {
   counts: { total: number; audio_ready: number; succeeded: number; failed: number };
   /** Au plus tôt, selon le rythme ; null si rien n'attend ou si tout est suspendu. */
   next_download_at: string | null;
+  /** Une chaîne plus ancienne de la même plateforme passe avant. */
+  waiting_for_previous: boolean;
   created_at: string;
 }
 

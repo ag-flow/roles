@@ -8,12 +8,14 @@ from uuid import UUID
 import asyncpg
 
 from role_builder.db_helpers.account_calls import ACCOUNTS, db_lift_pauses
-from role_builder.db_helpers.scraping_jobs import MAX_WAITING_AUDIOS, QUEUE_ORDER
+from role_builder.db_helpers.scraping_jobs import MAX_WAITING_AUDIOS, WAITING_CHAINS
+from role_builder.db_helpers.source_items import VIDEO_ORDER
 
 # `next_download_at` reprend les règles de `claim_next_pending_job` : la N-ième prise
 # la plus récente libère la suivante une période plus tard.
 _SELECT_JOBS = f"""
     WITH accounts AS MATERIALIZED ({ACCOUNTS}
+    ), waiting AS MATERIALIZED ({WAITING_CHAINS}
     )
     SELECT r.id, r.request_key, r.status, r.created_at, r.source_id, s.url, s.platform,
            s.status = 'discovered' AS search_completed,
@@ -23,7 +25,9 @@ _SELECT_JOBS = f"""
            (SELECT j.error FROM scraping_jobs j
              WHERE j.source_id = r.source_id AND j.command = 'discover' AND j.status = 'failed'
              ORDER BY j.created_at DESC LIMIT 1) AS discover_error,
-           CASE WHEN EXISTS (SELECT 1 FROM scraping_jobs j
+           r.source_id IN (SELECT source_id FROM waiting) AS waiting_for_previous,
+           CASE WHEN r.source_id NOT IN (SELECT source_id FROM waiting)
+                 AND EXISTS (SELECT 1 FROM scraping_jobs j
                               WHERE j.source_id = s.id AND j.command = 'download'
                                 AND j.status = 'pending')
                  -- Retenus par les transcriptions en retard : aucune heure à annoncer.
@@ -103,9 +107,10 @@ async def db_list_videos(source_id: UUID, *, pool: asyncpg.Pool) -> list[dict[st
     rows = await pool.fetch(
         f"""
         WITH next_download AS (
-            SELECT source_item_id FROM scraping_jobs
-            WHERE source_id = $1 AND command = 'download' AND status = 'pending'
-            ORDER BY {QUEUE_ORDER} LIMIT 1
+            SELECT j.source_item_id
+            FROM scraping_jobs j JOIN source_items i ON i.id = j.source_item_id
+            WHERE j.source_id = $1 AND j.command = 'download' AND j.status = 'pending'
+            ORDER BY j.priority DESC, {VIDEO_ORDER} LIMIT 1
         ), transcribed AS (
             -- Le job plutôt que le transcript : il reste après l'expiration du texte.
             SELECT DISTINCT ON (t.source_item_id) t.source_item_id, t.provider_used
@@ -123,7 +128,7 @@ async def db_list_videos(source_id: UUID, *, pool: asyncpg.Pool) -> list[dict[st
         FROM source_items i
         LEFT JOIN transcribed t ON t.source_item_id = i.id
         WHERE i.source_id = $1
-        ORDER BY i.published_at DESC NULLS LAST, i.id
+        ORDER BY {VIDEO_ORDER}
         """,
         source_id,
     )

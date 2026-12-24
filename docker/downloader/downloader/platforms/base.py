@@ -16,3 +16,5 @@ class Platform:
     extractors: str
     # Sélection du format sonore (option -f de yt-dlp).
     audio_format: str = "ba/b"
+    # Options yt-dlp propres à la liste des vidéos d'une chaîne.
+    listing_options: tuple[str, ...] = ()

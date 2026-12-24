@@ -121,22 +121,116 @@ async def test_video_follows_its_steps(
     }
 
 
-async def test_announced_next_video_is_the_one_downloaded(
+async def _take(pool: asyncpg.Pool) -> tuple[str, str] | None:
+    """Prend le prochain téléchargement : la plateforme et la vidéo."""
+    job = await claim_next_pending_job("test", pool=pool)
+    if job is None:
+        return None
+    row = await pool.fetchrow(
+        "SELECT s.platform, i.platform_item_id FROM source_items i "
+        "JOIN sources s ON s.id = i.source_id WHERE i.id = $1",
+        job["source_item_id"],
+    )
+    return row["platform"], row["platform_item_id"]
+
+
+async def _unpaced(pool: asyncpg.Pool) -> None:
+    await pool.execute("UPDATE sources SET rate_limit_jobs = NULL, rate_limit_period_s = NULL")
+
+
+async def test_channel_is_downloaded_from_newest_to_oldest(
     client: httpx.AsyncClient, pool: asyncpg.Pool
 ) -> None:
-    job_id = (await _submit(client))["id"]
+    job_id = (await _submit(client, CHANNEL))["id"]
+    # YouTube ne donne pas les dates : seule compte la place dans sa liste.
     await _discover(pool, 6)
-    await pool.execute("UPDATE sources SET rate_limit_jobs = NULL, rate_limit_period_s = NULL")
-    # Mises en file ensemble, comme les vidéos d'une chaîne.
-    await pool.execute("UPDATE scraping_jobs SET created_at = now()")
+    await _unpaced(pool)
 
-    for _ in range(6):
+    for n in range(6):
         videos = (await _read(client, job_id))["videos"]
-        [announced] = [video["id"] for video in videos if video["is_next"]]
-        taken = await claim_next_pending_job("test", pool=pool)
-        assert taken is not None
-        assert str(taken["source_item_id"]) == announced
+        assert [v["title"] for v in videos] == [f"T{k}" for k in range(6)]
+        assert [v["title"] for v in videos if v["is_next"]] == [f"T{n}"]
+        assert await _take(pool) == ("youtube", f"v{n}")
     assert not any(v["is_next"] for v in (await _read(client, job_id))["videos"])
+
+
+async def test_publication_date_wins_over_the_place_in_the_list(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    await _submit(client, CHANNEL)
+    await _discover(pool, 3)
+    await _unpaced(pool)
+    # Une vidéo épinglée ouvre la liste sans être la plus récente.
+    await pool.execute(
+        "UPDATE source_items SET published_at = "
+        "CASE platform_item_id WHEN 'v0' THEN now() - interval '1 year' ELSE now() END"
+    )
+
+    assert [await _take(pool) for _ in range(3)] == [("youtube", v) for v in ("v1", "v2", "v0")]
+
+
+async def test_second_channel_waits_for_the_first_but_not_for_another_platform(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    first = (await _submit(client, CHANNEL))["id"]
+    await _discover(pool, 2)
+    second = (await _submit(client, "https://www.youtube.com/@autre"))["id"]
+    await _discover(pool, 2)
+    third = (await _submit(client, "https://www.tiktok.com/@autre"))["id"]
+    await _discover(pool, 2)
+
+    async def waiting() -> list[bool]:
+        return [(await _read(client, j))["waiting_for_previous"] for j in (first, second, third)]
+
+    assert await waiting() == [False, True, False]
+    assert (await _read(client, second))["next_download_at"] is None
+    # Au rythme d'une vidéo par chaîne : les deux plateformes avancent ensemble, et
+    # la deuxième chaîne ne profite pas de l'attente de la première.
+    assert [await _take(pool) for _ in range(3)] == [("youtube", "v0"), ("tiktok", "v0"), None]
+
+    assert (await client.post(f"/api/jobs/{first}/cancel")).status_code == 200
+    assert await waiting() == [False, False, False]
+    assert await _take(pool) == ("youtube", "v0")
+
+
+async def test_single_video_does_not_wait_for_a_channel(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    await _submit(client, CHANNEL)
+    await _discover(pool, 3)
+    # Même sans limite sur la chaîne, dont une vidéo est toujours prête à partir.
+    await _unpaced(pool)
+    video = (await _submit(client))["id"]
+    await _discover(pool, 1)
+
+    assert (await _read(client, video))["waiting_for_previous"] is False
+    taken = await claim_next_pending_job("test", pool=pool)
+    assert taken is not None
+    assert str(taken["source_item_id"]) == (await _read(client, video))["videos"][0]["id"]
+
+
+async def test_no_video_leaves_before_the_whole_channel_is_queued(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    await _submit(client, CHANNEL)
+    await _discover(pool, 2)
+    await pool.execute("UPDATE acquisition_requests SET status = 'discovering'")
+    assert await _take(pool) is None
+
+    await pool.execute("UPDATE acquisition_requests SET status = 'acquiring'")
+    assert await _take(pool) == ("youtube", "v0")
+
+
+async def test_search_without_a_task_does_not_block_the_next_channels(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    await _submit(client, CHANNEL)
+    await pool.execute("DELETE FROM scraping_jobs")
+    second = (await _submit(client, "https://www.youtube.com/@autre"))["id"]
+    await _discover(pool, 2)
+
+    assert (await _read(client, second))["waiting_for_previous"] is False
+    assert await _take(pool) == ("youtube", "v0")
 
 
 @pytest.mark.parametrize(

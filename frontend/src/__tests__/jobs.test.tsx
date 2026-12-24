@@ -10,6 +10,7 @@ const JOB: Job = {
   id: 'j1', url: 'https://www.youtube.com/@chaine', platform: 'youtube', title: null,
   status: 'in_progress', error: null, counts: COUNTS, created_at: '2026-12-24T10:00:00Z',
   rate_limit_jobs: 1, rate_limit_period_s: 300, searching: false, next_download_at: null,
+  waiting_for_previous: false,
 };
 const VIDEO = {
   id: 'v1', url: 'https://youtu.be/v1', title: 'Première', duration_s: 60,
@@ -111,6 +112,31 @@ describe('Travaux', () => {
     expect(await screen.findByText('vidéo privée')).toBeInTheDocument();
   });
 
+  it('replie un travail sur ses commandes et une barre d’avancement', async () => {
+    jobs = [{ ...JOB, counts: { total: 255, audio_ready: 0, succeeded: 23, failed: 3 } }];
+    open();
+    expect(await screen.findByText('Première')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: /@chaine/ });
+
+    fireEvent.click(toggle);
+
+    expect(screen.queryByText('Première')).not.toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Avancement' })).toHaveAttribute('aria-valuenow', '10');
+    expect(screen.getByRole('button', { name: 'Mettre en pause' })).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(await screen.findByText('Première')).toBeInTheDocument();
+  });
+
+  it('ne montre pas de barre tant que la recherche dure', async () => {
+    jobs = [{ ...JOB, searching: true, counts: { ...COUNTS, total: 24 } }];
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: /@chaine/ }));
+
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
   it('n’ouvre que le travail le plus récent, les autres au clic', async () => {
     jobs = [JOB, { ...JOB, id: 'j2', title: 'Ancienne' }];
     open();
@@ -122,15 +148,13 @@ describe('Travaux', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/api/jobs/j2')).toBe(true));
   });
 
-  it('ouvre un travail dont le lien a été refusé, et le relance', async () => {
+  it('relance un travail replié dont le lien a été refusé', async () => {
     const refused: Job = { ...JOB, status: 'failed', error: 'connexion requise', counts: { ...COUNTS, total: 0 } };
     jobs = [{ ...JOB, id: 'j0', title: 'Récent' }, refused];
     videos = [];
     open();
-    fireEvent.click(await screen.findByRole('button', { name: /Récent/ }));
-    fireEvent.click(await screen.findByRole('button', { name: /chaine/ }));
 
-    expect(screen.getByRole('link', { name: 'Ouvrir le lien' })).toHaveAttribute('href', JOB.url);
+    expect(await screen.findByRole('button', { name: /chaine/ })).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'Relancer' }));
 
     expect(await screen.findByText(/Recherche des vidéos/)).toBeInTheDocument();
@@ -194,6 +218,13 @@ describe('Travaux', () => {
     expect(await screen.findByText(/24 vidéos trouvées, recherche en cours/)).toBeInTheDocument();
     expect(await screen.findByText('Première')).toBeInTheDocument();
     expect(screen.getByText('En attente de téléchargement')).toBeInTheDocument();
+  });
+
+  it('dit qu’une chaîne attend la fin de la précédente', async () => {
+    jobs = [{ ...JOB, waiting_for_previous: true }];
+    open();
+
+    expect(await screen.findByText(/En attente de la chaîne précédente/)).toBeInTheDocument();
   });
 
   it('fait ressortir le téléchargement en cours en rouge et le suivant en jaune', async () => {
