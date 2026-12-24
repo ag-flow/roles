@@ -158,7 +158,7 @@ class Transcriber:
             job["id"], content=content, provider=job["provider"], cost_usd=cost, pool=self._pool
         )
         log.info(
-            "transcriber.job_done" if stored else "transcriber.cancelled_result_dropped",
+            "transcriber.job_done" if stored else "transcriber.duplicate_result_dropped",
             job_id=str(job["id"]),
             duration_s=content["duration_s"],
             cost_usd=round(cost, 4),

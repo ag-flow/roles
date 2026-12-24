@@ -8,7 +8,7 @@ import type { Job } from '@/lib/api/jobs';
 import { JobActions } from './JobActions';
 import { NextDownload } from './NextDownload';
 import { VideoCard } from './VideoCard';
-import { REFRESH_MS, STATUS_COLORS, STATUS_LABELS, summarize } from './labels';
+import { REFRESH_MS, describeStatus, summarize } from './labels';
 
 function JobVideos({ jobId }: { jobId: string }) {
   const { data, error } = useSWR(['job', jobId], () => getJob(jobId), {
@@ -38,6 +38,7 @@ export function JobRow({ job, defaultOpen }: { job: Job; defaultOpen: boolean })
   // null = pas encore touché : la ligne suit alors sa position dans la liste.
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? defaultOpen;
+  const status = describeStatus(job);
 
   return (
     <li style={{ border: '1px solid #e5e7eb', borderRadius: 6, padding: '10px 14px', marginBottom: 10 }}>
@@ -53,8 +54,8 @@ export function JobRow({ job, defaultOpen }: { job: Job; defaultOpen: boolean })
         <span style={{ minWidth: 0, overflowWrap: 'anywhere', fontWeight: 500, fontSize: 14 }}>
           {open ? '▾' : '▸'} {job.title ?? job.url}
         </span>
-        <span style={{ color: STATUS_COLORS[job.status], fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap' }}>
-          {STATUS_LABELS[job.status]}
+        <span style={{ color: status.color, fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap' }}>
+          {status.label}
         </span>
       </button>
       <div style={{ marginTop: 4, fontSize: 12, color: '#6b7280', overflowWrap: 'anywhere' }}>

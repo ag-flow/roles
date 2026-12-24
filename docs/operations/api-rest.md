@@ -16,7 +16,8 @@ Forme exacte des échanges : `docs/contracts/roles-mcp.openapi.json`.
 5. Après un échec, `POST /api/jobs/{id}/retry` relance le lien refusé, ou les seules vidéos en échec.
 6. Pendant la recherche des vidéos d'une chaîne, `searching` vaut `true` et la liste s'allonge : attendre
    `false` avant de la tenir pour complète.
-7. `POST /api/jobs/{id}/cancel` arrête un travail en cours. Les textes déjà obtenus restent lisibles.
+7. `POST /api/jobs/{id}/cancel` met un travail en pause : il devient `failed`, avec `CANCELLED`. Les textes
+   déjà obtenus restent lisibles. `POST /api/jobs/{id}/resume` le reprend là où il en était.
 
 La transcription est payée par vos clés (AssemblyAI, Deepgram, OpenAI Whisper) enregistrées dans
 « Ma stack › Services de transcription ». Elles servent dans l'ordre affiché : la deuxième ne sert que

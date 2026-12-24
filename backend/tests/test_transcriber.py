@@ -105,9 +105,10 @@ async def test_a_key_never_exceeds_its_number_of_workers(
     await add_key(pool, workers_count=2)
     jobs = [await add_video(pool, tmp_path) for _ in range(3)]
 
-    await work(pool)
+    # Sans transcrire : une transcription finie pendant la distribution libérerait un worker.
+    claims = [await db_claim_next({"assemblyai": 0.21}, running=[], pool=pool) for _ in jobs]
 
-    assert [(await job_state(pool, job))["job"] for job in jobs] == ["done", "done", "pending"]
+    assert [claim["id"] if claim else None for claim in claims] == [jobs[0], jobs[1], None]
 
 
 async def test_rate_limit_spaces_out_the_launches_of_a_key(
@@ -289,7 +290,7 @@ async def test_running_transcriptions_count_towards_the_cap(
     ("change", "job", "reason"),
     [
         ("UPDATE acquisition_requests SET user_id = NULL", "failed", "rattaché à personne"),
-        ("UPDATE acquisition_requests SET status = 'cancelled'", "cancelled", "CANCELLED"),
+        ("UPDATE acquisition_requests SET status = 'cancelled'", "cancelled", None),
         (
             "UPDATE transcription_jobs SET created_at = now() - interval '36 days'",
             "failed",
@@ -500,7 +501,7 @@ async def test_provider_error_is_final_or_asked_again(
         assert state["provider_job_id"] is None
 
 
-async def test_cancelled_meanwhile_stores_nothing_but_counts_the_spend(
+async def test_paused_meanwhile_keeps_the_text_already_paid(
     pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     key_id = await add_key(pool)
@@ -510,8 +511,8 @@ async def test_cancelled_meanwhile_stores_nothing_but_counts_the_spend(
     await pool.execute("UPDATE transcription_jobs SET status = 'cancelled'")
     await transcriber.wait_running()
 
-    assert (await job_state(pool, job_id))["job"] == "cancelled"
-    assert await pool.fetchval("SELECT count(*) FROM transcription_results") == 0
+    assert (await job_state(pool, job_id))["job"] == "done"
+    assert await pool.fetchval("SELECT count(*) FROM transcription_results") == 1
     assert await spend(pool, key_id) == pytest.approx(0.105)
 
 

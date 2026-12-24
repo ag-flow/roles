@@ -1,8 +1,10 @@
-"""Travaux d'une personne : soumission d'un lien, suivi, relance et arrêt."""
+"""Travaux d'une personne : soumission d'un lien, suivi, relance, pause et reprise."""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -10,6 +12,7 @@ import asyncpg
 
 from role_builder.db_helpers import acquisition_requests as ar
 from role_builder.db_helpers import credentials
+from role_builder.db_helpers.job_resume import db_list_paused_audios, db_resume_job
 from role_builder.db_helpers.jobs import (
     db_get_job,
     db_list_jobs,
@@ -80,7 +83,7 @@ async def retry_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
 
 
 async def cancel_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
-    """Arrête un travail en cours ; les textes déjà obtenus restent lisibles."""
+    """Met en pause un travail en cours ; les textes déjà obtenus restent lisibles."""
     row = await _require_job(job_id, user_id=user_id, pool=pool)
     if _status(row)[0] != "in_progress":
         raise AcquisitionError("NOTHING_TO_CANCEL", "this job is already over")
@@ -88,9 +91,27 @@ async def cancel_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
     return _job(await _require_job(job_id, user_id=user_id, pool=pool))
 
 
-async def set_pace(
-    job_id: UUID, pace: SetPaceRequest, *, user_id: UUID, pool: asyncpg.Pool
-) -> Job:
+async def resume_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
+    """Reprend un travail en pause, sans refaire ce qui est déjà obtenu."""
+    await _require_job(job_id, user_id=user_id, pool=pool)
+    audios = await db_list_paused_audios(job_id, pool=pool)
+    kept = await asyncio.to_thread(_still_usable, audios)
+    if not await db_resume_job(job_id, transcriptions=kept, pool=pool):
+        raise AcquisitionError("NOTHING_TO_RESUME", "this job is not paused")
+    return _job(await _require_job(job_id, user_id=user_id, pool=pool))
+
+
+def _still_usable(audios: list[dict[str, Any]]) -> list[UUID]:
+    # L'audio d'un travail en pause finit par être balayé. Sans lui, une demande
+    # déjà faite se relit encore chez le service qui l'a acceptée.
+    return [
+        audio["id"]
+        for audio in audios
+        if audio["provider_job_id"] is not None or Path(audio["audio_path"]).is_file()
+    ]
+
+
+async def set_pace(job_id: UUID, pace: SetPaceRequest, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
     """Change le rythme d'une chaîne ; il vaut dès la vidéo suivante."""
     await db_set_pace(job_id, user_id=user_id, pool=pool, **pace.model_dump())
     return _job(await _require_job(job_id, user_id=user_id, pool=pool))

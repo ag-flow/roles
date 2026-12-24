@@ -3,25 +3,39 @@ import { SECRET_TYPE_LABELS } from '@/lib/api/secrets';
 
 export const REFRESH_MS = 5000;
 
-export const STATUS_LABELS: Record<JobStatus, string> = {
+/** L'API n'a pas de statut « en pause » : c'est `failed` avec la raison `CANCELLED`. */
+export function isPaused(work: Job | JobVideo): boolean {
+  return work.status === 'failed' && work.error === 'CANCELLED';
+}
+
+const STATUS_LABELS: Record<JobStatus, string> = {
   in_progress: 'En cours',
   succeeded: 'Réussi',
   completed_with_failures: 'Terminé avec des échecs',
   failed: 'Échoué',
 };
 
-export const STATUS_COLORS: Record<JobStatus, string> = {
+const STATUS_COLORS: Record<JobStatus, string> = {
   in_progress: '#1d4ed8',
   succeeded: '#15803d',
   completed_with_failures: '#b45309',
   failed: '#b91c1c',
 };
 
-export const VIDEO_COLORS: Record<VideoStatus, string> = {
+export function describeStatus(job: Job): { label: string; color: string } {
+  if (isPaused(job)) return { label: 'En pause', color: '#b45309' };
+  return { label: STATUS_LABELS[job.status], color: STATUS_COLORS[job.status] };
+}
+
+const VIDEO_COLORS: Record<VideoStatus, string> = {
   in_progress: '#6b7280',
   succeeded: '#15803d',
   failed: '#b91c1c',
 };
+
+export function videoColor(video: JobVideo): string {
+  return isPaused(video) ? VIDEO_COLORS.in_progress : VIDEO_COLORS[video.status];
+}
 
 const STEP_LABELS: Record<VideoStep, string> = {
   waiting: 'En attente de téléchargement',
@@ -31,14 +45,14 @@ const STEP_LABELS: Record<VideoStep, string> = {
 };
 
 export function describeFailure(error: string | null): string {
-  if (error === 'CANCELLED') return 'Annulé';
+  if (error === 'CANCELLED') return 'En pause';
   if (error === 'SEARCH_FAILED') return 'Recherche interrompue';
   return error ?? 'Raison inconnue';
 }
 
 /** Texte du bouton de relance, ou null s'il n'y a rien à relancer. */
 export function retryLabel(job: Job): string | null {
-  if (job.error === 'CANCELLED') return null;
+  if (isPaused(job)) return null;
   if (job.status === 'failed') return 'Relancer';
   const { failed } = job.counts;
   if (failed === 0) return null;
@@ -47,7 +61,7 @@ export function retryLabel(job: Job): string | null {
 
 /** Le rythme n'a de sens que sur une chaîne dont il reste des vidéos à prendre. */
 export function hasPace(job: Job): boolean {
-  return job.counts.total > 1 && job.status !== 'succeeded' && job.error !== 'CANCELLED';
+  return job.counts.total > 1 && job.status !== 'succeeded' && !isPaused(job);
 }
 
 export function describeVideo(video: JobVideo): string {
@@ -64,7 +78,7 @@ export function describeVideo(video: JobVideo): string {
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
 export function summarize(job: Job): string {
-  if (job.status === 'failed') return describeFailure(job.error);
+  if (job.status === 'failed' && !isPaused(job)) return describeFailure(job.error);
   const { total, audio_ready, succeeded, failed } = job.counts;
   if (total === 0) return job.status === 'in_progress' ? 'Recherche des vidéos…' : 'Aucune vidéo';
   if (job.searching) return `${plural(total, 'vidéo trouvée', 'vidéos trouvées')}, recherche en cours…`;

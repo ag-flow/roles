@@ -133,9 +133,8 @@ async def db_requeue_orphans(running: list[UUID], *, pool: asyncpg.Pool) -> int:
 async def db_close_hopeless(*, max_wait_days: int, pool: asyncpg.Pool) -> int:
     """Clôt les jobs en attente qu'aucune clé ne viendra payer.
 
-    Leur audio n'est jamais balayé tant qu'ils attendent : il finirait par
-    remplir le disque et arrêter les téléchargements de tout le monde. Une file
-    lente mais qui avance (rythme limité) n'est pas sans espoir.
+    Leur audio n'est jamais balayé tant qu'ils attendent : il finirait par remplir le
+    disque. Une file lente mais qui avance (rythme limité) n'est pas sans espoir.
     """
     rows = await pool.fetch(
         """
@@ -164,7 +163,8 @@ async def db_close_hopeless(*, max_wait_days: int, pool: asyncpg.Pool) -> int:
             RETURNING j.source_item_id, h.reason
         )
         UPDATE source_items i SET status = 'failed', error = c.reason, updated_at = now()
-        FROM closed c WHERE i.id = c.source_item_id
+        -- En pause, la vidéo garde son état : la reprise repart de là.
+        FROM closed c WHERE i.id = c.source_item_id AND c.reason <> 'CANCELLED'
         RETURNING i.id
         """,
         max_wait_days,
@@ -207,20 +207,19 @@ async def db_forget_provider_job(job_id: UUID, *, pool: asyncpg.Pool) -> None:
 async def db_store_result(
     job_id: UUID, *, content: dict[str, Any], provider: str, cost_usd: float, pool: asyncpg.Pool
 ) -> bool:
-    """Écrit le transcript, clôt le job et compte la dépense ; False si annulé entre-temps."""
+    """Écrit le transcript, clôt le job et compte la dépense ; False s'il est déjà clos."""
     payload = json.dumps(_storable(content), allow_nan=False)
     async with pool.acquire() as conn, conn.transaction():
-        # Le statut EST la garde d'annulation : un job annulé ne ressuscite pas.
+        # `cancelled` compris : mis en pause en cours de route, le texte est payé.
         job = await conn.fetchrow(
             "UPDATE transcription_jobs SET status = 'done', provider_used = $2, "
             "cost_estimate_usd = $3, error = NULL, completed_at = now(), updated_at = now() "
-            "WHERE id = $1 AND status = 'claimed' "
+            "WHERE id = $1 AND status IN ('claimed', 'cancelled') "
             "RETURNING source_item_id, tenant_id, transcription_key_id",
             job_id,
             provider,
             cost_usd,
         )
-        # Dû même annulé : le service distant a fait le travail.
         await conn.execute(
             "UPDATE user_transcription_keys "
             "SET current_month_spend_usd = COALESCE(current_month_spend_usd, 0) + $2, "

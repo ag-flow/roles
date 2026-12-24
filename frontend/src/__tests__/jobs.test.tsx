@@ -44,7 +44,7 @@ beforeEach(() => {
         jobs = jobs.map((j) => (url.includes(j.id) ? { ...j, status: 'failed', error: 'CANCELLED' } : j));
         return Response.json({});
       }
-      if (url.endsWith('/retry')) {
+      if (url.endsWith('/retry') || url.endsWith('/resume')) {
         jobs = jobs.map((j) => (url.includes(j.id) ? { ...j, status: 'in_progress', error: null } : j));
         return Response.json({}, { status: 202 });
       }
@@ -177,7 +177,7 @@ describe('Travaux', () => {
   it.each([
     ['une seule vidéo', { counts: COUNTS }],
     ['une chaîne terminée', { status: 'succeeded', counts: { ...COUNTS, total: 3, succeeded: 3 } }],
-    ['une chaîne annulée', { status: 'failed', error: 'CANCELLED', counts: { ...COUNTS, total: 3 } }],
+    ['une chaîne en pause', { status: 'failed', error: 'CANCELLED', counts: { ...COUNTS, total: 3 } }],
   ] as [string, Partial<Job>][])('ne propose pas de rythme pour %s', async (_, fields) => {
     jobs = [{ ...JOB, ...fields }];
     open();
@@ -204,25 +204,31 @@ describe('Travaux', () => {
     expect(await screen.findByText('Recherche interrompue')).toBeInTheDocument();
   });
 
-  it('arrête un travail après confirmation', async () => {
-    jobs = [{ ...JOB, counts: { ...COUNTS, total: 40 } }];
+  it('met un travail en pause, puis le reprend', async () => {
+    jobs = [{ ...JOB, counts: { ...COUNTS, total: 40, succeeded: 12 } }];
+    videos = [{ ...VIDEO, status: 'failed', step: null, error: 'CANCELLED' }];
     open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Arrêter' }));
-    expect(calls.some((c) => c.url.endsWith('/cancel'))).toBe(false);
+    fireEvent.click(await screen.findByRole('button', { name: 'Mettre en pause' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmer l’arrêt' }));
-
-    expect(await screen.findByText(/Annulé/)).toBeInTheDocument();
+    const resume = await screen.findByRole('button', { name: 'Reprendre' });
     expect(calls).toContainEqual({ method: 'POST', url: '/api/jobs/j1/cancel', body: undefined });
-    expect(screen.queryByRole('button', { name: 'Arrêter' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Échoué')).not.toBeInTheDocument();
+    // Le travail et sa vidéo.
+    expect(screen.getAllByText('En pause')).toHaveLength(2);
+    expect(screen.getByText(/12 transcrites/)).toBeInTheDocument();
+
+    fireEvent.click(resume);
+
+    expect(await screen.findByRole('button', { name: 'Mettre en pause' })).toBeInTheDocument();
+    expect(calls).toContainEqual({ method: 'POST', url: '/api/jobs/j1/resume', body: undefined });
   });
 
-  it('ne propose pas d’arrêter un travail fini', async () => {
+  it('ne propose pas de mettre en pause un travail fini', async () => {
     jobs = [{ ...JOB, status: 'succeeded' }];
     open();
     await screen.findByRole('link', { name: 'Ouvrir le lien' });
 
-    expect(screen.queryByRole('button', { name: 'Arrêter' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mettre en pause' })).not.toBeInTheDocument();
   });
 
   it('dit pourquoi la relance est refusée', async () => {

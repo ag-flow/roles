@@ -1,4 +1,4 @@
-"""Travaux : soumettre un lien, le suivre, le relancer, l'arrêter (session ou clé d'API)."""
+"""Travaux : soumettre un lien, le suivre, le relancer, le mettre en pause (session ou clé d'API)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from role_builder.services.jobs import (
     cancel_job,
     get_job,
     list_jobs,
+    resume_job,
     retry_job,
     set_pace,
     submit_job,
@@ -86,7 +87,7 @@ async def retry(job_id: UUID, user: Caller) -> Job:
 
 @router.post("/jobs/{job_id}/cancel")
 async def cancel(job_id: UUID, user: Caller) -> Job:
-    """Arrête un travail en cours, sans effacer les textes déjà obtenus."""
+    """Met en pause un travail en cours, sans effacer les textes déjà obtenus."""
     try:
         job = await cancel_job(job_id, user_id=user.user_id, pool=db_pool.pool)
     except AcquisitionError as exc:
@@ -94,4 +95,16 @@ async def cancel(job_id: UUID, user: Caller) -> Job:
         code = 409 if exc.code in ("NOTHING_TO_CANCEL", "ALREADY_CANCELLED") else 404
         raise HTTPException(status_code=code, detail=exc.to_dict()["error"]) from exc
     log.info("job.cancelled", job_id=str(job_id), user_id=str(user.user_id))
+    return job
+
+
+@router.post("/jobs/{job_id}/resume", status_code=status.HTTP_202_ACCEPTED)
+async def resume(job_id: UUID, user: Caller) -> Job:
+    """Reprend un travail en pause là où il en était."""
+    try:
+        job = await resume_job(job_id, user_id=user.user_id, pool=db_pool.pool)
+    except AcquisitionError as exc:
+        code = 409 if exc.code == "NOTHING_TO_RESUME" else 404
+        raise HTTPException(status_code=code, detail=exc.to_dict()["error"]) from exc
+    log.info("job.resumed", job_id=str(job_id), user_id=str(user.user_id))
     return job
