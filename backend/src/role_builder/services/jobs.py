@@ -194,4 +194,6 @@ def _video(row: dict[str, Any], *, abandoned: str | None) -> JobVideo:
     if abandoned:
         return JobVideo(**common, status="failed", step=None, error=abandoned)
     step = "downloading" if row["downloading"] else _STEPS.get(row["status"], "waiting")
-    return JobVideo(**common, status="in_progress", step=step, error=None)
+    return JobVideo(
+        **common, status="in_progress", step=step, error=None, is_next=row["is_next"]
+    )

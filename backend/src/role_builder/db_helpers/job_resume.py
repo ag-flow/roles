@@ -65,6 +65,36 @@ async def db_resume_job(job_id: UUID, *, transcriptions: list[UUID], pool: async
     return True
 
 
+async def db_lock_request(transcription_job_id: UUID, *, conn: asyncpg.Connection) -> None:
+    """Réserve le travail d'une transcription jusqu'à la fin de la transaction.
+
+    Deux dernières vidéos closes ensemble se verraient sinon chacune inachevée, et
+    aucune ne lèverait la pause. Avant toute autre écriture, comme `db_resume_job` :
+    dans un autre ordre, les deux s'attendraient l'une l'autre.
+    """
+    await conn.execute(
+        """
+        SELECT 1 FROM acquisition_requests r
+        JOIN source_items i ON i.source_id = r.source_id
+        JOIN transcription_jobs t ON t.source_item_id = i.id
+        WHERE t.id = $1 FOR NO KEY UPDATE OF r
+        """,
+        transcription_job_id,
+    )
+
+
+async def db_lift_finished_pause(item_id: UUID, *, pool: asyncpg.Pool) -> None:
+    """Comme `db_close_finished_pause`, après un téléchargement qui a échoué."""
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(
+            "SELECT 1 FROM acquisition_requests "
+            "WHERE source_id = (SELECT source_id FROM source_items WHERE id = $1) "
+            "FOR NO KEY UPDATE",
+            item_id,
+        )
+        await db_close_finished_pause(item_id, conn=conn)
+
+
 async def db_close_finished_pause(item_id: UUID, *, conn: asyncpg.Connection) -> None:
     """Lève la pause d'un travail dont la dernière vidéo vient de finir.
 

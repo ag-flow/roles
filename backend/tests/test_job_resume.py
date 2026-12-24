@@ -15,6 +15,7 @@ import pytest
 from role_builder.db_helpers.credentials import delete_credential
 from role_builder.db_helpers.scraping_jobs import claim_next_pending_job
 from role_builder.db_helpers.transcription_jobs import fail_items_with_dead_transcription_jobs
+from role_builder.db_helpers.transcription_queue import db_store_result
 from role_builder.services import scraper_orchestrator
 from role_builder.services.event_handlers import handle_scraper_event
 from role_builder.services.scraper_orchestrator import ScraperOrchestrator
@@ -308,6 +309,72 @@ async def test_video_retried_before_the_pause_is_not_failed_meanwhile(
 
     await _post(client, job_id, "resume")
     assert (await _read(client, job_id))["videos"][0]["status"] == "in_progress"
+
+
+async def test_final_failure_during_the_pause_is_not_paid_again(
+    client: httpx.AsyncClient,
+    pool: asyncpg.Pool,
+    remote: FakeAssemblyAI,
+    tmp_path: Path,
+    held: asyncio.Event,
+) -> None:
+    job_id, _ = await _with_audio(client, pool, tmp_path)
+    remote.error = "no spoken audio"
+    transcriber = Transcriber(pool=pool)
+    await transcriber.start_ready_jobs()
+    await _pause(client, job_id)
+
+    held.set()
+    await transcriber.wait_running()
+
+    job = await _read(client, job_id)
+    assert (job["status"], job["counts"]["failed"]) == ("failed", 1)
+    assert job["error"] != "CANCELLED"
+    assert (await _post(client, job_id, "resume")).status_code == 409
+
+
+async def test_failed_download_ends_the_pause_with_its_reason(
+    client: httpx.AsyncClient, pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = await _unlimited_channel(client, pool, 1)
+
+    async def run_task(_payload: dict[str, Any]) -> Any:
+        await _pause(client, job_id)
+        yield {"type": "item_failed", "item_id": "v0", "error": "vidéo privée"}
+        yield {"type": "_exit", "returncode": 3}
+
+    monkeypatch.setattr(scraper_orchestrator, "run_task", run_task)
+    download = await claim_next_pending_job("test", pool=pool)
+    assert download is not None
+    await ScraperOrchestrator(pool=pool).process_one_job(download)
+
+    job = await _read(client, job_id)
+    assert (job["status"], job["error"]) == ("failed", "vidéo privée")
+    assert (await _post(client, job_id, "retry")).status_code == 202
+
+
+async def test_last_two_texts_arriving_together_end_the_pause(
+    client: httpx.AsyncClient, pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path
+) -> None:
+    job_id, _ = await _with_audio(client, pool, tmp_path)
+    await pool.execute(
+        "INSERT INTO source_items (source_id, tenant_id, platform_item_id, status) "
+        "SELECT source_id, tenant_id, 'v1', 'queued_transcription' FROM source_items"
+    )
+    await pool.execute(
+        "INSERT INTO transcription_jobs "
+        "(source_item_id, tenant_id, audio_path, worker_pool_id, status) "
+        "SELECT i.id, i.tenant_id, 'x', 'shared_default', 'pending' "
+        "FROM source_items i WHERE platform_item_id = 'v1'"
+    )
+    await _pause(client, job_id)
+    ids = [row[0] for row in await pool.fetch("SELECT id FROM transcription_jobs")]
+
+    await asyncio.gather(
+        *(db_store_result(i, content={}, provider="p", cost_usd=0, pool=pool) for i in ids)
+    )
+
+    assert (await _read(client, job_id))["status"] == "succeeded"
 
 
 async def test_job_of_someone_else_cannot_be_resumed(

@@ -60,6 +60,10 @@ def stubbed_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql://stub")
 
 
+async def _no_saved_retention(**_: object) -> None:
+    """Sans base : rien d'enregistré à l'écran."""
+
+
 @pytest.fixture()
 def client(stubbed_env: None, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """FastAPI TestClient with a stubbed DB pool and orchestrator disabled."""
@@ -84,5 +88,6 @@ def client(stubbed_env: None, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(_settings, "auth_local_enabled", False, raising=False)
     monkeypatch.setattr(_settings, "disable_migrations", True, raising=False)
     monkeypatch.setattr(_settings, "disable_mcp_server", True, raising=False)
+    monkeypatch.setattr("role_builder.main.apply_saved_retention", _no_saved_retention)
     monkeypatch.setattr(db_module.db_pool, "_pool", _StubPool(), raising=False)
     return TestClient(app)

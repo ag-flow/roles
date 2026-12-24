@@ -69,7 +69,9 @@ un document docflow par vidéo*.
   ni secret d'infrastructure**, et n'est joint que par le backend (réseau `downloads`). Les comptes
   sont **facultatifs**. L'audio passe par un **volume mappé sur un chemin local** du host :
   `audio_volume_dir`/`audio_volume_host_dir` (chemins conteneur/host du montage) et la garde
-  `audio_orphan_retention_h`/`audio_min_free_gb`/`audio_sweep_interval_min` (`audio_sweeper.py`).
+  `audio_orphan_retention_h`/`audio_min_free_gb`/`audio_sweep_interval_min` (`audio_sweeper.py`). Les durées de conservation
+  (audio transcrit, audio en échec, texte) se règlent à l'écran par un admin (table `instance_settings`),
+  et l'écran l'emporte sur les variables d'environnement.
 - **La transcription est TOUJOURS un service distant**, choisi par l'utilisateur, et c'est **sa clé**
   qui paie : son plafond mensuel est appliqué. Whisper n'est **jamais** sur la machine. Elle est
   faite par le **backend** (`services/transcription/`, décidé le 2026-12-24), sans conteneur ;

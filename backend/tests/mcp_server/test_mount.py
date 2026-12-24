@@ -52,6 +52,11 @@ def test_app_boots_with_mcp_mount_enabled(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(settings, "disable_auth", True, raising=False)
     monkeypatch.setattr(settings, "disable_migrations", True, raising=False)
     monkeypatch.setattr(settings, "disable_mcp_server", False, raising=False)
+
+    async def no_saved_retention(**_: object) -> None:
+        return None
+
+    monkeypatch.setattr("role_builder.main.apply_saved_retention", no_saved_retention)
     monkeypatch.setattr(db_module.db_pool, "_pool", _StubPool(), raising=False)
 
     with TestClient(app) as client:

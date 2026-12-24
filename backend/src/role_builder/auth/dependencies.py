@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 
 from role_builder.auth import local_admin
 from role_builder.auth.accounts import FIRST_ADMIN_ID
@@ -39,6 +39,8 @@ class CurrentUser:
     email: str | None
     tenant_id: UUID
     raw_token: dict[str, Any] = field(default_factory=dict)
+    # Faux par défaut : aucun rôle Keycloak n'est lu, ces comptes ne sont donc pas admin.
+    is_admin: bool = False
 
 
 _validator: KeycloakValidator | None = None
@@ -63,6 +65,7 @@ def _disabled_user() -> CurrentUser:
         email=None,
         tenant_id=TENANT_ID_DEFAULT,
         raw_token={},
+        is_admin=True,
     )
 
 
@@ -103,6 +106,7 @@ async def _resolve_local_user(token: str) -> CurrentUser:
         email=None,
         tenant_id=account.tenant_id,
         raw_token=claims,
+        is_admin=account.role == "admin",
     )
 
 
@@ -131,6 +135,13 @@ async def get_current_user(
         return await _resolve_user(token)
     except InvalidTokenError as exc:
         raise _unauthorized(f"Invalid token: {exc}") from exc
+
+
+async def get_admin(user: Annotated[CurrentUser, Depends(get_current_user)]) -> CurrentUser:
+    """FastAPI dep des réglages du serveur : session d'un admin."""
+    if not user.is_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="admin only")
+    return user
 
 
 async def get_api_caller(

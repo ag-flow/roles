@@ -117,7 +117,26 @@ async def test_video_follows_its_steps(
         "step": None,
         "error": None,
         "transcribed_by": None,
+        "is_next": False,
     }
+
+
+async def test_announced_next_video_is_the_one_downloaded(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    job_id = (await _submit(client))["id"]
+    await _discover(pool, 6)
+    await pool.execute("UPDATE sources SET rate_limit_jobs = NULL, rate_limit_period_s = NULL")
+    # Mises en file ensemble, comme les vidéos d'une chaîne.
+    await pool.execute("UPDATE scraping_jobs SET created_at = now()")
+
+    for _ in range(6):
+        videos = (await _read(client, job_id))["videos"]
+        [announced] = [video["id"] for video in videos if video["is_next"]]
+        taken = await claim_next_pending_job("test", pool=pool)
+        assert taken is not None
+        assert str(taken["source_item_id"]) == announced
+    assert not any(v["is_next"] for v in (await _read(client, job_id))["videos"])
 
 
 @pytest.mark.parametrize(

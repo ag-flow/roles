@@ -164,7 +164,9 @@ class Transcriber:
             cost_usd=round(cost, 4),
         )
         # Seulement après l'écriture : un échec plus haut doit retrouver l'audio.
-        await asyncio.to_thread(audio.unlink, missing_ok=True)
+        # Gardé plus longtemps, il est supprimé par `audio_sweeper`.
+        if settings.audio_done_retention_h == 0:
+            await asyncio.to_thread(audio.unlink, missing_ok=True)
 
     async def _retry_later(self, job: dict[str, Any], reason: str) -> None:
         if job["attempts"] + 1 >= MAX_ATTEMPTS:

@@ -8,7 +8,7 @@ from uuid import UUID
 import asyncpg
 
 from role_builder.db_helpers.account_calls import ACCOUNTS, db_lift_pauses
-from role_builder.db_helpers.scraping_jobs import MAX_WAITING_AUDIOS
+from role_builder.db_helpers.scraping_jobs import MAX_WAITING_AUDIOS, QUEUE_ORDER
 
 # `next_download_at` reprend les règles de `claim_next_pending_job` : la N-ième prise
 # la plus récente libère la suivante une période plus tard.
@@ -101,8 +101,12 @@ async def db_list_videos(source_id: UUID, *, pool: asyncpg.Pool) -> list[dict[st
     # L'item reste `pending_download` pendant tout son téléchargement : c'est
     # la file qui sait s'il a commencé.
     rows = await pool.fetch(
-        """
-        WITH transcribed AS (
+        f"""
+        WITH next_download AS (
+            SELECT source_item_id FROM scraping_jobs
+            WHERE source_id = $1 AND command = 'download' AND status = 'pending'
+            ORDER BY {QUEUE_ORDER} LIMIT 1
+        ), transcribed AS (
             -- Le job plutôt que le transcript : il reste après l'expiration du texte.
             SELECT DISTINCT ON (t.source_item_id) t.source_item_id, t.provider_used
             FROM transcription_jobs t
@@ -114,6 +118,7 @@ async def db_list_videos(source_id: UUID, *, pool: asyncpg.Pool) -> list[dict[st
                EXISTS (SELECT 1 FROM scraping_jobs j
                         WHERE j.source_item_id = i.id AND j.command = 'download'
                           AND j.status = 'processing') AS downloading,
+               EXISTS (SELECT 1 FROM next_download n WHERE n.source_item_id = i.id) AS is_next,
                t.provider_used AS transcribed_by
         FROM source_items i
         LEFT JOIN transcribed t ON t.source_item_id = i.id

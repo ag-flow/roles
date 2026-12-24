@@ -13,7 +13,7 @@ const JOB: Job = {
 };
 const VIDEO = {
   id: 'v1', url: 'https://youtu.be/v1', title: 'Première', duration_s: 60,
-  status: 'in_progress', step: 'audio_ready', error: null, transcribed_by: null,
+  status: 'in_progress', step: 'audio_ready', error: null, transcribed_by: null, is_next: false,
 };
 const calls: { method: string; url: string; body: unknown }[] = [];
 let jobs: Job[] = [];
@@ -194,6 +194,21 @@ describe('Travaux', () => {
     expect(await screen.findByText(/24 vidéos trouvées, recherche en cours/)).toBeInTheDocument();
     expect(await screen.findByText('Première')).toBeInTheDocument();
     expect(screen.getByText('En attente de téléchargement')).toBeInTheDocument();
+  });
+
+  it('fait ressortir le téléchargement en cours en rouge et le suivant en jaune', async () => {
+    jobs = [JOB];
+    videos = [
+      { ...VIDEO, id: 'a', step: 'waiting' },
+      { ...VIDEO, id: 'b', step: 'downloading' },
+      { ...VIDEO, id: 'c', step: 'waiting', is_next: true },
+    ];
+    open();
+
+    expect(await screen.findByText('Téléchargement de l’audio')).toHaveStyle({ color: '#dc2626' });
+    const [later, next] = screen.getAllByText('En attente de téléchargement');
+    expect(next).toHaveStyle({ color: '#ca8a04' });
+    expect(later).toHaveStyle({ color: '#6b7280' });
   });
 
   it('dit que la recherche interrompue a laissé ses vidéos de côté', async () => {

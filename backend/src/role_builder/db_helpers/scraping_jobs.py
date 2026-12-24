@@ -14,6 +14,10 @@ import asyncpg
 
 from role_builder.db_helpers.account_calls import ACCOUNTS, db_forget_last_call, db_record_call
 
+# Le plus ancien d'abord. `id` départage les vidéos d'une chaîne, mises en file au même
+# instant : sans lui, celle annoncée comme prochaine ne serait pas celle qui part.
+QUEUE_ORDER = "priority DESC, created_at ASC, id ASC"
+
 # Audios d'une même personne en attente de transcription, au-delà desquels ses
 # téléchargements patientent : sans clé, ou au ralenti, une grosse chaîne
 # remplirait le disque et ferait échouer les téléchargements de tout le monde.
@@ -65,7 +69,7 @@ _SELECT_NEXT_SQL = f"""
           AND source_id NOT IN (
               SELECT r.source_id FROM acquisition_requests r JOIN held USING (user_id)
               WHERE r.source_id IS NOT NULL)))
-    ORDER BY priority DESC, created_at ASC
+    ORDER BY {QUEUE_ORDER}
     FOR UPDATE OF scraping_jobs SKIP LOCKED
     LIMIT 1
 """

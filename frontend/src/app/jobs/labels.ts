@@ -33,8 +33,11 @@ const VIDEO_COLORS: Record<VideoStatus, string> = {
   failed: '#b91c1c',
 };
 
-export function videoColor(video: JobVideo): string {
-  return isPaused(video) ? VIDEO_COLORS.in_progress : VIDEO_COLORS[video.status];
+/** En gras : la vidéo en cours de téléchargement et la suivante, à repérer dans la liste. */
+export function videoStyle(video: JobVideo): { color: string; fontWeight?: number } {
+  if (video.step === 'downloading') return { color: '#dc2626', fontWeight: 600 };
+  if (video.is_next) return { color: '#ca8a04', fontWeight: 600 };
+  return { color: isPaused(video) ? VIDEO_COLORS.in_progress : VIDEO_COLORS[video.status] };
 }
 
 const STEP_LABELS: Record<VideoStep, string> = {

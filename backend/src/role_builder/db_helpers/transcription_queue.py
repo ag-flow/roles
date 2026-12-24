@@ -11,7 +11,8 @@ from uuid import UUID
 
 import asyncpg
 
-from role_builder.db_helpers.job_resume import db_close_finished_pause
+from role_builder.db_helpers.job_resume import db_close_finished_pause, db_lock_request
+from role_builder.db_helpers.transcription_results import storable
 
 # Les clés servent dans l'ordre choisi par la personne : la suivante ne prend le
 # job que si les précédentes sont complètes (workers, rythme, plafond), refusées
@@ -208,8 +209,9 @@ async def db_store_result(
     job_id: UUID, *, content: dict[str, Any], provider: str, cost_usd: float, pool: asyncpg.Pool
 ) -> bool:
     """Écrit le transcript, clôt le job et compte la dépense ; False s'il est déjà clos."""
-    payload = json.dumps(_storable(content), allow_nan=False)
+    payload = json.dumps(storable(content), allow_nan=False)
     async with pool.acquire() as conn, conn.transaction():
+        await db_lock_request(job_id, conn=conn)
         # `cancelled` compris : mis en pause en cours de route, le texte est payé.
         job = await conn.fetchrow(
             "UPDATE transcription_jobs SET status = 'done', provider_used = $2, "
@@ -263,28 +265,19 @@ async def db_release(
 
 
 async def db_fail(job_id: UUID, *, error: str, pool: asyncpg.Pool) -> None:
-    """Échec définitif du job et de sa vidéo ; sans effet s'il a été annulé."""
+    """Échec définitif du job et de sa vidéo ; en pause aussi, sinon la reprise le paierait encore."""
     async with pool.acquire() as conn, conn.transaction():
+        await db_lock_request(job_id, conn=conn)
         item_id = await conn.fetchval(
             "UPDATE transcription_jobs SET status = 'failed', error = $2, "
             "completed_at = now(), updated_at = now() "
-            "WHERE id = $1 AND status = 'claimed' RETURNING source_item_id",
+            "WHERE id = $1 AND status IN ('claimed', 'cancelled') RETURNING source_item_id",
             job_id,
             error,
         )
         if item_id is not None:
             await _set_item(conn, item_id, "failed", error)
-
-
-def _storable(value: Any) -> Any:
-    """Retire ce que PostgreSQL refuse dans un `jsonb` : le texte est déjà payé."""
-    if isinstance(value, dict):
-        return {key: _storable(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_storable(item) for item in value]
-    if isinstance(value, str):
-        return value.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
-    return value
+            await db_close_finished_pause(item_id, conn=conn)
 
 
 async def _set_item(

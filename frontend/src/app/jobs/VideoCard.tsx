@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { JobVideo } from '@/lib/api/jobs';
 import { TranscriptText } from './TranscriptText';
-import { describeVideo, videoColor } from './labels';
+import { describeVideo, videoStyle } from './labels';
 
 const TWO_LINES = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' } as const;
 
@@ -24,7 +24,7 @@ export function VideoCard({ video }: { video: JobVideo }) {
           title
         )}
       </div>
-      <div style={{ marginTop: 4, color: videoColor(video), overflowWrap: 'anywhere' }}>
+      <div style={{ marginTop: 4, overflowWrap: 'anywhere', ...videoStyle(video) }}>
         {describeVideo(video)}
       </div>
       {video.status === 'succeeded' && (

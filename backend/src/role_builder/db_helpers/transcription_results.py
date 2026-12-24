@@ -40,3 +40,14 @@ async def db_get_latest_result(
     # asyncpg rend le jsonb en texte : décodé ici, sinon l'appelant recevrait
     # une chaîne JSON à l'intérieur du JSON.
     return {"content": json.loads(row["content"]), "created_at": row["created_at"]}
+
+
+def storable(value: Any) -> Any:
+    """Retire ce que PostgreSQL refuse dans un `jsonb` : le texte est déjà payé."""
+    if isinstance(value, dict):
+        return {key: storable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [storable(item) for item in value]
+    if isinstance(value, str):
+        return value.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+    return value

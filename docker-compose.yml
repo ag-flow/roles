@@ -46,6 +46,7 @@ services:
       # backend qui refusent un job dont l'audio serait perdu.
       AUDIO_VOLUME_HOST_DIR: ${AUDIO_VOLUME_HOST_DIR:?à poser dans le .env}
       AUDIO_ORPHAN_RETENTION_H: ${AUDIO_ORPHAN_RETENTION_H:-48}
+      AUDIO_DONE_RETENTION_H: ${AUDIO_DONE_RETENTION_H:-0}
       AUDIO_MIN_FREE_GB: ${AUDIO_MIN_FREE_GB:-5}
       AUDIO_SWEEP_INTERVAL_MIN: ${AUDIO_SWEEP_INTERVAL_MIN:-60}
       # Transcription

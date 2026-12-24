@@ -47,6 +47,12 @@ Plusieurs comptes d'un même réseau servent à tour de rôle, celui qui a servi
 d'abord. Après 3 échecs de suite, un compte est mis de côté une heure ; relancer un travail le réessaie
 aussitôt. Si aucun compte n'est libre, la vidéo attend.
 
+## Durées de conservation
+
+« Ma stack › Conservation » règle, pour tout le serveur, combien de temps sont gardés les audios et les
+textes ; seul un compte admin peut les changer. Raccourcir la durée des textes avance aussi le `expires_at`
+de ceux déjà obtenus.
+
 ## Portée d'une clé
 
 - Elle agit au nom de la personne qui l'a créée : ses travaux, son compte de plateforme, ses résultats.

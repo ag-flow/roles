@@ -11,6 +11,8 @@ Un fichier est balayé si, et seulement si, il est À LA FOIS :
   1. plus vieux que `settings.audio_orphan_retention_h` ;
   2. absent de toute référence `audio_path` d'un transcription_job encore
      vivant (pending/claimed/processing).
+Celui d'une vidéo transcrite suit sa propre durée, `settings.audio_done_retention_h`,
+comptée depuis la fin de la transcription.
 La condition 2 est celle qui porte la valeur : un fichier vieux mais
 attendu par un job `pending` doit survivre, sinon le balayeur casse
 précisément les retries que le worker préserve en gardant l'audio après un
@@ -48,6 +50,11 @@ _FETCH_LIVE_AUDIO_PATHS_SQL = (
     "SELECT audio_path FROM transcription_jobs WHERE status = ANY($1::text[])"
 )
 
+_FETCH_DONE_AUDIO_PATHS_SQL = """
+    SELECT audio_path FROM transcription_jobs
+    WHERE status = 'done' AND (completed_at < $1) = $2
+"""
+
 _BYTES_PER_GB = 1024**3
 
 
@@ -64,8 +71,17 @@ async def _db_fetch_live_audio_paths(*, pool: asyncpg.Pool) -> set[str]:
     return {row["audio_path"] for row in rows}
 
 
+async def _db_fetch_done_audio_paths(
+    *, cutoff: dt.datetime, expired: bool, pool: asyncpg.Pool
+) -> set[str]:
+    """Audios des vidéos transcrites avant `cutoff` (`expired`), ou depuis."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(_FETCH_DONE_AUDIO_PATHS_SQL, cutoff, expired)
+    return {row["audio_path"] for row in rows}
+
+
 def _file_sweep_orphans(
-    *, audio_dir: Path, cutoff: dt.datetime, keep: set[str]
+    *, audio_dir: Path, cutoff: dt.datetime, keep: set[str], expired: set[str]
 ) -> tuple[int, int, int]:
     """Parcours et suppression, bloquants par nature (os.walk + stat + unlink).
 
@@ -98,7 +114,7 @@ def _file_sweep_orphans(
                 continue
             stat = path.stat()
             mtime = dt.datetime.fromtimestamp(stat.st_mtime, tz=dt.UTC)
-            if mtime >= cutoff:
+            if mtime >= cutoff and str(path) not in expired:
                 continue
             size = stat.st_size
             # missing_ok : course avec le worker, cf. ci-dessus. Un fichier
@@ -112,6 +128,14 @@ def _file_sweep_orphans(
     return deleted, reclaimed_bytes, skipped
 
 
+async def _is_disk_low() -> bool:
+    try:
+        return await asyncio.to_thread(_free_disk_gb) < settings.audio_min_free_gb
+    except OSError:
+        # Volume illisible : `check_disk_guard` le signale déjà et arrête la file.
+        return False
+
+
 async def sweep_orphan_audio(*, now: dt.datetime, pool: asyncpg.Pool) -> int:
     """Supprime les fichiers audio orphelins du volume local.
 
@@ -120,10 +144,18 @@ async def sweep_orphan_audio(*, now: dt.datetime, pool: asyncpg.Pool) -> int:
     test qui dépend de l'horloge échoue un jour sur cent (skill tests).
     """
     cutoff = now - dt.timedelta(hours=settings.audio_orphan_retention_h)
+    done_cutoff = now - dt.timedelta(hours=settings.audio_done_retention_h)
+    if await _is_disk_low():
+        # Un audio déjà transcrit ne sert plus : le garder arrêterait les
+        # téléchargements de tout le monde (`check_disk_guard`).
+        done_cutoff = now
+        log.warning("audio_sweeper.disk_low_done_audio_dropped")
     keep = await _db_fetch_live_audio_paths(pool=pool)
+    keep |= await _db_fetch_done_audio_paths(cutoff=done_cutoff, expired=False, pool=pool)
+    expired = await _db_fetch_done_audio_paths(cutoff=done_cutoff, expired=True, pool=pool)
     audio_dir = Path(settings.audio_volume_dir)
     deleted, reclaimed_bytes, skipped = await asyncio.to_thread(
-        _file_sweep_orphans, audio_dir=audio_dir, cutoff=cutoff, keep=keep
+        _file_sweep_orphans, audio_dir=audio_dir, cutoff=cutoff, keep=keep, expired=expired
     )
     # Décision journalisée uniquement si elle a eu un effet : une ligne par
     # run à vide noierait la seule qui compte (skill observability-logs).

@@ -23,6 +23,7 @@ from role_builder.db_helpers import scraping_jobs as sj
 from role_builder.db_helpers import source_items
 from role_builder.db_helpers import sources as sm
 from role_builder.db_helpers.account_calls import db_record_outcome
+from role_builder.db_helpers.job_resume import db_lift_finished_pause
 from role_builder.services.account_blame import is_account_to_blame
 from role_builder.services.audio_sweeper import check_disk_guard
 from role_builder.services.download_request import RequestError, build_request
@@ -281,6 +282,7 @@ class ScraperOrchestrator:
                     error=reason,
                     pool=self._pool,
                 )
+                await db_lift_finished_pause(item_id, pool=self._pool)
         except Exception:  # noqa: BLE001 — best-effort, ne doit pas masquer l'échec initial
             log.exception("orchestrator.propagate_failure_error", source_item_id=str(item_id))
 

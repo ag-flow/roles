@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     # délai, pour couvrir le job abandonné, le worker mort ou l'item `failed`
     # définitif que le cas nominal de la tâche 4 ne traite pas.
     audio_orphan_retention_h: int = 48
+    # Audio d'une vidéo transcrite, en heures ; 0 : supprimé dès que le texte est
+    # enregistré. Ces durées et `result_retention_days` se règlent aussi à l'écran,
+    # et l'écran l'emporte (`services/retention_settings.py`).
+    audio_done_retention_h: int = Field(default=0, ge=0)
     # Garde disque (tâche 6) : en dessous de ce seuil de Go libres sur
     # audio_volume_dir, l'orchestrateur refuse tout nouveau job plutôt que de
     # remplir le disque en silence.

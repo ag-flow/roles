@@ -31,6 +31,7 @@ from role_builder.routes import (
     jobs,
     me,
     results,
+    retention,
     transcription_keys,
     user_secrets,
     wallets,
@@ -40,6 +41,7 @@ from role_builder.routes import (
     version as version_route,
 )
 from role_builder.services.result_retention import ensure_partitions
+from role_builder.services.retention_settings import apply_saved_retention
 from role_builder.services.scheduler import RoleBuilderScheduler
 from role_builder.services.scraper_orchestrator import ScraperOrchestrator
 from role_builder.services.transcription.transcriber import Transcriber
@@ -127,6 +129,10 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
             await ensure_partitions(today=dt.datetime.now(dt.UTC).date(), pool=db_pool.pool)
         except asyncpg.PostgresError:
             log.exception("result_partitions.lifespan_failed")
+
+    # Avant le planificateur : une purge lancée avec les valeurs du serveur
+    # supprimerait des textes que l'écran dit de garder plus longtemps.
+    await apply_saved_retention(pool=db_pool.pool)
 
     stop = asyncio.Event()
     orchestrator_task: asyncio.Task[None] | None = None
@@ -219,6 +225,7 @@ app.include_router(user_secrets.router, prefix="/api", tags=["secrets"])
 app.include_router(jobs.router, prefix="/api", tags=["jobs"])
 app.include_router(api_keys.router, prefix="/api", tags=["api-keys"])
 app.include_router(results.router, prefix="/api", tags=["results"])
+app.include_router(retention.router, prefix="/api", tags=["retention"])
 app.include_router(version_route.router, prefix="/api", tags=["version"])
 app.include_router(apps.router, prefix="/api", tags=["apps"])
 app.include_router(auth_local.router, prefix="/api", tags=["auth-local"])

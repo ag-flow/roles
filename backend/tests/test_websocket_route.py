@@ -70,10 +70,14 @@ def app_with_stub_relay(
     monkeypatch.setattr(_settings, "disable_migrations", True, raising=False)
     monkeypatch.setattr(_settings, "disable_mcp_server", True, raising=False)
 
+    async def no_saved_retention(**_: object) -> None:
+        return None
+
     class _StubPool:
         async def close(self) -> None:
             return None
 
+    monkeypatch.setattr("role_builder.main.apply_saved_retention", no_saved_retention)
     monkeypatch.setattr(db_module.db_pool, "_pool", _StubPool(), raising=False)
 
     stub = _StubRelay()
