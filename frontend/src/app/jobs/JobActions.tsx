@@ -4,9 +4,9 @@ import { useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { describeError } from '@/lib/api/client';
 import { RateLimitEditor } from '@/components/RateLimitEditor';
-import { cancelJob, resumeJob, retryJob, setPace } from '@/lib/api/jobs';
+import { cancelJob, purgeJob, resumeJob, retryJob, setPace } from '@/lib/api/jobs';
 import type { Job } from '@/lib/api/jobs';
-import { hasPace, isPaused, retryLabel } from './labels';
+import { hasPace, isPaused, purgeWarning, retryLabel } from './labels';
 
 export function JobActions({ job }: { job: Job }) {
   const { mutate } = useSWRConfig();
@@ -15,9 +15,13 @@ export function JobActions({ job }: { job: Job }) {
   const paused = isPaused(job);
   const label = paused ? 'Reprendre' : retryLabel(job);
 
-  const refresh = () => Promise.all([mutate(['jobs']), mutate(['job', job.id])]);
+  // La liste d'abord : purgé, le travail quitte l'écran et son détail n'est plus à relire.
+  const refresh = async () => {
+    await mutate(['jobs']);
+    await mutate(['job', job.id]);
+  };
 
-  const run = async (action: (id: string) => Promise<Job>) => {
+  const run = async (action: (id: string) => Promise<unknown>) => {
     setSending(true);
     setRefusal(null);
     try {
@@ -61,6 +65,16 @@ export function JobActions({ job }: { job: Job }) {
             await refresh();
           }}
         />
+      )}
+      {job.status !== 'in_progress' && (
+        <button
+          type="button"
+          onClick={() => window.confirm(purgeWarning(job)) && void run(purgeJob)}
+          disabled={sending}
+          style={{ padding: '6px 14px', fontSize: 13, border: '1px solid #fca5a5', borderRadius: 4, color: '#dc2626', background: 'white', cursor: sending ? 'default' : 'pointer' }}
+        >
+          Purger
+        </button>
       )}
       {refusal && <span role="alert" style={{ color: '#b91c1c' }}>{refusal}</span>}
     </div>

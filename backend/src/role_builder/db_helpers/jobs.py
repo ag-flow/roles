@@ -17,7 +17,7 @@ _SELECT_JOBS = f"""
     WITH accounts AS MATERIALIZED ({ACCOUNTS}
     ), waiting AS MATERIALIZED ({WAITING_CHAINS}
     )
-    SELECT r.id, r.request_key, r.status, r.created_at, r.source_id, s.url, s.platform,
+    SELECT r.id, r.tenant_id, r.request_key, r.status, r.created_at, r.source_id, s.url, s.platform,
            s.status = 'discovered' AS search_completed,
            s.rate_limit_jobs, s.rate_limit_period_s,
            v.total, v.selected, v.audio_ready, v.transcribed, v.failed,
@@ -143,6 +143,11 @@ async def db_retry_job(job_id: UUID, *, credentials_id: UUID | None, pool: async
     relancent pas deux fois.
     """
     async with pool.acquire() as conn, conn.transaction():
+        # Avant toute écriture, comme `db_purge_job` : dans un autre ordre, les deux
+        # s'attendraient l'une l'autre.
+        await conn.execute(
+            "SELECT 1 FROM acquisition_requests WHERE id = $1 FOR NO KEY UPDATE", job_id
+        )
         await db_lift_pauses(job_id, conn=conn)
         await conn.execute(
             "UPDATE sources SET credentials_id = $2, updated_at = now() "

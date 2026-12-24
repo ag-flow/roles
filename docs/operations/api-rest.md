@@ -60,6 +60,13 @@ vidéo envoyée seule passe devant les chaînes.
 textes ; seul un compte admin peut les changer. Raccourcir la durée des textes avance aussi le `expires_at`
 de ceux déjà obtenus.
 
+## Purger un travail
+
+Sur la page des travaux, « Purger » supprime pour toujours un travail fini ou en pause : ses vidéos,
+leurs textes et leurs audios. « Purger les travaux réussis » le fait pour tous ceux affichés dont aucune
+vidéo n'a échoué. La dépense du mois reste comptée, y compris
+pour une transcription déjà demandée que la pause a laissée en plan. Une clé d'API ne peut pas purger.
+
 ## Portée d'une clé
 
 - Elle agit au nom de la personne qui l'a créée : ses travaux, son compte de plateforme, ses résultats.

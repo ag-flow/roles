@@ -1,17 +1,21 @@
-"""Travaux d'une personne : soumission d'un lien, suivi, relance, pause et reprise."""
+"""Travaux d'une personne : soumission d'un lien, suivi, relance, pause, reprise et purge."""
 
 from __future__ import annotations
 
 import asyncio
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import asyncpg
+import structlog
 
+from role_builder.config import settings
 from role_builder.db_helpers import acquisition_requests as ar
 from role_builder.db_helpers import credentials
+from role_builder.db_helpers.job_purge import JobBusyError, db_purge_job
 from role_builder.db_helpers.job_resume import db_list_paused_audios, db_resume_job
 from role_builder.db_helpers.jobs import (
     db_get_job,
@@ -34,6 +38,10 @@ from role_builder.services.acquisition.errors import AcquisitionError
 from role_builder.services.acquisition.result import ABANDONED, CANCELLED
 from role_builder.services.acquisition.status_shape import derive_display_status
 from role_builder.services.acquisition.submission import submit_acquisition
+from role_builder.services.download_request import audio_prefix
+from role_builder.services.transcription.transcriber import USD_PER_HOUR
+
+log = structlog.get_logger(__name__)
 
 _STEPS: dict[str, VideoStep] = {
     "downloading": "downloading",
@@ -109,6 +117,35 @@ def _still_usable(audios: list[dict[str, Any]]) -> list[UUID]:
         for audio in audios
         if audio["readable"] or Path(audio["audio_path"]).is_file()
     ]
+
+
+async def purge_job(
+    job_id: UUID, *, user_id: UUID, running: list[UUID], pool: asyncpg.Pool
+) -> None:
+    """Supprime pour toujours un travail fini ou en pause, textes et audios compris."""
+    row = await _require_job(job_id, user_id=user_id, pool=pool)
+    busy = AcquisitionError("JOB_BUSY", "this job still has work under way")
+    if _status(row)[0] == "in_progress":
+        raise busy
+    try:
+        source_id = await db_purge_job(
+            job_id, user_id=user_id, running=running, usd_per_hour=USD_PER_HOUR, pool=pool
+        )
+    except JobBusyError as exc:
+        raise busy from exc
+    if source_id is not None:
+        folder = Path(settings.audio_volume_dir) / audio_prefix(row["tenant_id"], source_id)
+        await asyncio.to_thread(_file_drop_folder, folder)
+
+
+def _file_drop_folder(folder: Path) -> None:
+    try:
+        shutil.rmtree(folder)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        # Le travail est déjà supprimé : `audio_sweeper` finira par effacer ces fichiers.
+        log.warning("job.purge_audio_left", folder=str(folder), error=str(exc))
 
 
 async def set_pace(job_id: UUID, pace: SetPaceRequest, *, user_id: UUID, pool: asyncpg.Pool) -> Job:

@@ -1,4 +1,7 @@
-"""Travaux : soumettre un lien, le suivre, le relancer, le mettre en pause (session ou clé d'API)."""
+"""Travaux : soumettre un lien, le suivre, le relancer, le mettre en pause (session ou clé d'API).
+
+La purge, définitive, est réservée à la session.
+"""
 
 from __future__ import annotations
 
@@ -7,9 +10,9 @@ from typing import Annotated
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from role_builder.auth.dependencies import CurrentUser, get_api_caller
+from role_builder.auth.dependencies import CurrentUser, get_api_caller, get_current_user
 from role_builder.db import db_pool
 from role_builder.schemas.jobs import Job, JobDetail, SetPaceRequest, SubmitJobRequest
 from role_builder.services.acquisition.errors import AcquisitionError
@@ -17,6 +20,7 @@ from role_builder.services.jobs import (
     cancel_job,
     get_job,
     list_jobs,
+    purge_job,
     resume_job,
     retry_job,
     set_pace,
@@ -60,6 +64,28 @@ async def read(job_id: UUID, user: Caller) -> JobDetail:
         return await get_job(job_id, user_id=user.user_id, pool=db_pool.pool)
     except AcquisitionError as exc:
         raise HTTPException(status_code=404, detail=exc.to_dict()["error"]) from exc
+
+
+@router.delete("/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def purge(
+    job_id: UUID,
+    request: Request,
+    # Ni clé ni jeton : un programme ne doit pas pouvoir effacer des textes payés.
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> None:
+    """Supprime pour toujours un travail fini ou en pause, avec ses textes et ses audios."""
+    transcriber = getattr(request.app.state, "transcriber", None)
+    try:
+        await purge_job(
+            job_id,
+            user_id=user.user_id,
+            running=transcriber.running_jobs if transcriber else [],
+            pool=db_pool.pool,
+        )
+    except AcquisitionError as exc:
+        code = 409 if exc.code == "JOB_BUSY" else 404
+        raise HTTPException(status_code=code, detail=exc.to_dict()["error"]) from exc
+    log.info("job.purged", job_id=str(job_id), user_id=str(user.user_id))
 
 
 @router.patch("/jobs/{job_id}")

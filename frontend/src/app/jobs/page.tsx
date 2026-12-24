@@ -8,6 +8,7 @@ import { describeError } from '@/lib/api/client';
 import { listJobs, submitJob } from '@/lib/api/jobs';
 import { JobRow } from './JobRow';
 import { MissingKeyNotice } from './MissingKeyNotice';
+import { PurgeAll } from './PurgeAll';
 import { REFRESH_MS } from './labels';
 
 export default function JobsPage() {
@@ -78,6 +79,7 @@ export default function JobsPage() {
       {error && <p style={{ color: '#b91c1c' }}>{describeError(error)}</p>}
       {!jobs && !error && <p style={{ color: '#6b7280' }}>Chargement…</p>}
       {jobs?.length === 0 && <p style={{ color: '#6b7280' }}>Aucun travail pour l’instant.</p>}
+      {jobs && <PurgeAll jobs={jobs} onPurged={() => mutate()} />}
       <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
         {jobs?.map((job, index) => <JobRow key={job.id} job={job} defaultOpen={index === 0} />)}
       </ul>

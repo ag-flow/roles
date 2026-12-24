@@ -34,6 +34,13 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
     calls.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    if (method === 'DELETE') {
+      if (refusal) return Response.json({ detail: refusal }, { status: 409 });
+      if (url.endsWith('/gone')) return Response.json({ detail: { code: 'UNKNOWN_JOB' } }, { status: 404 });
+      if (url.endsWith('/busy')) return Response.json({ detail: { code: 'JOB_BUSY' } }, { status: 409 });
+      jobs = jobs.filter((j) => !url.endsWith(j.id));
+      return new Response(null, { status: 204 });
+    }
     if (method === 'PATCH') {
       const pace = JSON.parse(String(init.body)) as Partial<Job>;
       jobs = jobs.map((j) => (url.endsWith(j.id) ? { ...j, ...pace } : j));
@@ -62,6 +69,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function open() {
@@ -374,5 +382,61 @@ describe('Travaux', () => {
     open();
 
     expect(await screen.findAllByRole('timer')).toHaveLength(1);
+  });
+
+  it('purge un travail après confirmation seulement, en disant ce qui sera perdu', async () => {
+    jobs = [{ ...JOB, status: 'succeeded', counts: { ...COUNTS, total: 3, succeeded: 2 } }];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    open();
+    const purge = await screen.findByRole('button', { name: 'Purger' });
+
+    fireEvent.click(purge);
+    expect(confirm.mock.calls[0]?.[0]).toContain('3 vidéos et 2 textes');
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(purge);
+    expect(await screen.findByText(/Aucun travail/)).toBeInTheDocument();
+    expect(calls).toContainEqual({ method: 'DELETE', url: '/api/jobs/j1', body: undefined });
+  });
+
+  it('ne propose pas de purger un travail en cours, et dit pourquoi une purge est refusée', async () => {
+    jobs = [JOB, { ...JOB, id: 'j2', status: 'failed', error: 'CANCELLED' }];
+    refusal = { code: 'JOB_BUSY', message: 'busy' };
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    open();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Purger' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('se termine encore');
+  });
+
+  it('purge d’un coup les travaux réussis, sans toucher à ceux qu’on peut relancer', async () => {
+    const done: Partial<Job> = { status: 'succeeded', counts: { ...COUNTS, succeeded: 1 } };
+    jobs = [
+      { ...JOB, ...done },
+      { ...JOB, ...done, id: 'j2' },
+      { ...JOB, id: 'j3', status: 'completed_with_failures' },
+      { ...JOB, id: 'j4', status: 'failed', error: 'CANCELLED' },
+    ];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    open();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Purger les 2 travaux réussis' }));
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /travaux réussis/ })).toBeNull());
+    expect(confirm.mock.calls[0]?.[0]).toContain('2 vidéos et 2 textes');
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url)).toEqual(['/api/jobs/j1', '/api/jobs/j2']);
+  });
+
+  it('continue la purge malgré un travail déjà purgé ou refusé, et le signale', async () => {
+    jobs = ['gone', 'busy', 'j3'].map((id) => ({ ...JOB, id, status: 'succeeded' as const }));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    open();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Purger les 3 travaux réussis' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('1 travail n’a pas pu être purgé');
+    expect(jobs.map((job) => job.id)).toEqual(['gone', 'busy']);
   });
 });

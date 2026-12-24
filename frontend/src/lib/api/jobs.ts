@@ -77,3 +77,7 @@ export async function resumeJob(id: string): Promise<Job> {
 export async function cancelJob(id: string): Promise<Job> {
   return api<Job>(`/api/jobs/${id}/cancel`, { method: 'POST' });
 }
+
+export async function purgeJob(id: string): Promise<void> {
+  return api<void>(`/api/jobs/${id}`, { method: 'DELETE' });
+}

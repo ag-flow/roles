@@ -71,6 +71,20 @@ describe('Page d’accord', () => {
 });
 
 describe('Applications autorisées', () => {
+  it('donne l’adresse à copier dans Claude', async () => {
+    answers.GET = () => Response.json([]);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    show(<ConnectedApps />);
+    const address = `${window.location.origin}/mcp`;
+
+    expect(await screen.findByLabelText('Adresse du MCP')).toHaveValue(address);
+    fireEvent.click(screen.getByRole('button', { name: 'Copier' }));
+
+    expect(await screen.findByRole('button', { name: 'Copié' })).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith(address);
+  });
+
   it('retire un accès après confirmation seulement', async () => {
     let apps = [APP];
     answers = { GET: () => Response.json(apps), DELETE: () => { apps = []; return new Response(null, { status: 204 }); } };

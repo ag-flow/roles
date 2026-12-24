@@ -94,3 +94,22 @@ export function summarize(job: Job): string {
     .filter(Boolean)
     .join(' · ');
 }
+
+const FOREVER = 'C’est définitif : il faudrait repayer pour les transcrire de nouveau.';
+
+export function purgeWarning(job: Job): string {
+  const { total, succeeded } = job.counts;
+  return `Purger ${job.title ?? job.url} ? ${contents(total, succeeded)} ${FOREVER}`;
+}
+
+export function purgeAllWarning(jobs: Job[]): string {
+  const sum = (count: 'total' | 'succeeded') => jobs.reduce((n, job) => n + job.counts[count], 0);
+  const title = `Purger ${plural(jobs.length, 'travail réussi', 'travaux réussis')} ?`;
+  return `${title} ${contents(sum('total'), sum('succeeded'))} ${FOREVER}`;
+}
+
+export const keptMessage = (jobs: number, reason: string) =>
+  `${plural(jobs, 'travail n’a pas pu être purgé', 'travaux n’ont pas pu être purgés')}. ${reason}`;
+
+const contents = (videos: number, texts: number) =>
+  `Seront supprimés : ${plural(videos, 'vidéo', 'vidéos')} et ${plural(texts, 'texte', 'textes')}.`;

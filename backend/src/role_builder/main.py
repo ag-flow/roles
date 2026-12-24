@@ -160,9 +160,9 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
 
     transcriber_task: asyncio.Task[None] | None = None
     if not settings.disable_transcriber:
-        transcriber_task = asyncio.create_task(
-            Transcriber(pool=db_pool.pool).run_loop(stop), name="transcriber"
-        )
+        transcriber = Transcriber(pool=db_pool.pool)
+        app.state.transcriber = transcriber
+        transcriber_task = asyncio.create_task(transcriber.run_loop(stop), name="transcriber")
 
     scheduler: RoleBuilderScheduler | None = None
     if not settings.disable_scheduler:

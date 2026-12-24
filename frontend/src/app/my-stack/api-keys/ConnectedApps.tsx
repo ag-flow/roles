@@ -1,15 +1,20 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
+import { CopyField } from '@/components/CopyField';
 import { describeError } from '@/lib/api/client';
 import { listConnectedApps, revokeConnectedApp } from '@/lib/api/oauth';
 import type { ConnectedApp } from '@/lib/api/oauth';
 import { formatDate } from './format-date';
 
+const never = () => () => undefined;
+
 /** Applications connectées sans clé, par la page « Autoriser ». */
 export function ConnectedApps() {
   const { data: apps, error, mutate } = useSWR(['connected-apps'], () => listConnectedApps());
+  // Vide au rendu serveur, qui ne connaît pas l'adresse vue par le navigateur.
+  const origin = useSyncExternalStore(never, () => window.location.origin, () => '');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -31,10 +36,10 @@ export function ConnectedApps() {
   return (
     <section style={{ marginTop: 32 }}>
       <h2 style={{ fontSize: '1.125rem', margin: '0 0 6px' }}>Applications autorisées</h2>
-      <p style={{ margin: '0 0 16px', fontSize: 14, color: '#4b5563' }}>
-        Claude peut se connecter sans clé : ajoute-lui un connecteur personnalisé avec l’adresse de ce site suivie de{' '}
-        <code>/mcp</code>.
+      <p style={{ margin: 0, fontSize: 14, color: '#4b5563' }}>
+        Claude peut se connecter sans clé : ajoute-lui un connecteur personnalisé avec cette adresse.
       </p>
+      <CopyField label="Adresse du MCP" value={`${origin}/mcp`} />
       {problem && <p role="alert" style={{ color: '#b91c1c', fontSize: 14 }}>{problem}</p>}
       {apps?.length === 0 && <p style={{ color: '#6b7280', fontSize: 14 }}>Aucune application.</p>}
       <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>

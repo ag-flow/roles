@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "roles — service de transcription (MCP et REST)",
-    "version": "4.9.0",
+    "version": "4.10.0",
     "summary": "Contrat des tools roles__* et de l'API REST des travaux.",
     "description": "Deux surfaces, le même propriétaire : la **clé d'API personnelle** présentée désigne la personne, dont on ne voit que les travaux.\n\n**OAuth (4.9.0)** : `/mcp` accepte aussi un jeton d'accès OAuth, obtenu par Claude après l'accord de la personne. Il n'ouvre que `/mcp`. Authorization Code + PKCE S256 ; clients identifiés par leur document publié sous `https://claude.ai/oauth/`, sans enregistrement ; jeton de rafraîchissement à usage unique, dont le rejeu retire l'accès entier. Garanti : les adresses se trouvent par la découverte. Non garanti : la forme et la durée des jetons.\n\n**MCP streamable-http** (`POST /mcp`) : le chemin HTTP n'est que le tunnel, le contrat est la paire de schémas `*Input` / `*Output` de chaque outil, dans `components.schemas`. Serveur sans session ; pas de `GET`.\n- `roles__submit_job` : envoyer une vidéo ou une chaîne ;\n- `roles__get_result` : lire un travail, ou une de ses vidéos, par son id.\n- `roles__list_videos` : retrouver toutes les vidéos envoyées, par producteur puis par plateforme, avec leur état et leur clé ;\n- `roles__get_results` : lire les textes de plusieurs clés, par blocs de 10 au plus.\n\nProducteur : nom du compte donné par la plateforme, sinon lu dans l'adresse, sans `@` et en minuscules ; `null` s'il est inconnu. Deux comptes du même nom sur deux plateformes sont réunis, même s'ils appartiennent à deux personnes. Une clé de `roles__list_videos` est l'id de la vidéo : elle vaut aussi pour `roles__get_result` et `GET /api/results/{item_id}`.\n\nUn refus est rendu en erreur d'outil MCP (`isError`), dont le texte commence par le code : `UNKNOWN_ID`, `RESULT_EXPIRED`, `INVALID_URL`, `UNSUPPORTED_PLATFORM`, `INVALID_CURSOR`.\n\nCe qui ne changera pas sans rupture annoncée : le résultat d'une vidéo se lit par id, autant de fois que voulu, jusqu'à `expires_at`.\n\n**Ruptures de la 4.0.0** : le jeton partagé `MCP_AUTH_TOKEN` n'est plus accepté, il faut une clé d'API personnelle ; les huit anciens outils sont supprimés — `roles__submit_acquisition` est remplacé par `roles__submit_job`, `roles__get_result` prend `id` (et non `item_id`) et accepte aussi un travail, les six autres n'ont pas de remplaçant (relancer : `POST /api/jobs/{job_id}/retry`).\n\nDécisions : `docs/specs/v3/00-cadrage-service-de-transcription.md`.",
     "license": {
@@ -666,6 +666,61 @@
           },
           "422": {
             "description": "Rythme incomplet ou hors bornes."
+          }
+        }
+      },
+      "delete": {
+        "operationId": "purgeJob",
+        "summary": "Purger un travail",
+        "description": "Supprime pour toujours un travail fini ou en pause, ses vidéos, leurs textes et leurs audios. Ses ids deviennent inconnus, en REST comme en MCP. La dépense du mois reste comptée. Réservé à une session : une clé d'API est refusée.",
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Travail supprimé."
+          },
+          "401": {
+            "description": "Clé ou jeton absent, inconnu ou supprimé."
+          },
+          "403": {
+            "description": "Clé d'API ou jeton OAuth : non accepté ici."
+          },
+          "404": {
+            "description": "UNKNOWN_JOB — id inconnu, ou travail d'une autre personne.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessErrorDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "JOB_BUSY — travail en cours, ou en pause avec un téléchargement ou une transcription qui se termine : rien n'est supprimé.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`job_id` n'est pas un UUID."
           }
         }
       }

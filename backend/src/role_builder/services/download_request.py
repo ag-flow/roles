@@ -19,6 +19,11 @@ class RequestError(Exception):
     """Le job ne porte pas de quoi construire une demande."""
 
 
+def audio_prefix(tenant_id: UUID, source_id: UUID) -> str:
+    """Dossier des audios d'un travail, dans le volume partagé avec le téléchargeur."""
+    return f"{tenant_id}/v2/{source_id}/"
+
+
 async def build_request(
     job: dict[str, Any], source: dict[str, Any], *, pool: asyncpg.Pool
 ) -> dict[str, Any]:
@@ -37,7 +42,7 @@ async def build_request(
             raise RequestError("adresse de la vidéo inconnue : soumettre à nouveau la source")
         request["url"] = item["url"]
         request["item_id"] = item["platform_item_id"]
-        request["prefix"] = f"{job['tenant_id']}/v2/{source['id']}/"
+        request["prefix"] = audio_prefix(job["tenant_id"], source["id"])
     cookies = await _resolve_cookies(source["platform"], job.get("credentials_id"), pool=pool)
     if cookies:
         request["cookies_b64"] = cookies

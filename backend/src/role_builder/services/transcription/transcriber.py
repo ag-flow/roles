@@ -41,7 +41,7 @@ _FIRST_DELAY_S = 60
 _UNREADABLE_KEY_DELAY_S = 300
 # Plus d'un mois : une clé au plafond redevient utilisable le mois suivant.
 MAX_WAIT_DAYS = 35
-_USD_PER_HOUR = {name: provider.MAX_USD_PER_HOUR for name, provider in PROVIDERS.items()}
+USD_PER_HOUR = {name: provider.MAX_USD_PER_HOUR for name, provider in PROVIDERS.items()}
 
 
 class Transcriber:
@@ -50,6 +50,11 @@ class Transcriber:
     def __init__(self, *, pool: asyncpg.Pool) -> None:
         self._pool = pool
         self._running: dict[UUID, asyncio.Task[None]] = {}
+
+    @property
+    def running_jobs(self) -> list[UUID]:
+        """Transcriptions en cours, celles d'un travail mis en pause comprises."""
+        return list(self._running)
 
     async def run_loop(self, stop: asyncio.Event) -> None:
         log.info("transcriber.loop_start")
@@ -79,7 +84,7 @@ class Transcriber:
         if closed:
             log.warning("transcriber.hopeless_jobs_closed", count=closed)
         while job := await queue.db_claim_next(
-            _USD_PER_HOUR, running=list(self._running), pool=self._pool
+            USD_PER_HOUR, running=list(self._running), pool=self._pool
         ):
             task = asyncio.create_task(self._run(job))
             self._running[job["id"]] = task
