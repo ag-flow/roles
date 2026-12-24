@@ -7,6 +7,7 @@ plateforme ne donne pas d'audio.
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -47,19 +48,31 @@ async def _try_once(platform: str, audio_dir: Path) -> str | None:
     return reason
 
 
-async def _check(platform: str, audio_dir: Path) -> bool:
+async def _check(platform: str, audio_dir: Path) -> str | None:
     reason = await _try_once(platform, audio_dir)
     if reason is not None:
         await asyncio.sleep(RETRY_DELAY_S)
         reason = await _try_once(platform, audio_dir)
-    sys.stdout.write(f"{platform} : {'ok' if reason is None else f'ÉCHEC — {reason}'}\n")
-    return reason is None
+    return reason
+
+
+async def run() -> dict[str, str | None]:
+    """Essaie les plateformes ensemble. Rend, pour chacune, la raison de l'échec ou None."""
+    with tempfile.TemporaryDirectory() as folder:
+        reasons = await asyncio.gather(*(_check(name, Path(folder)) for name in _VIDEOS))
+    return dict(zip(_VIDEOS, reasons, strict=True))
 
 
 async def main() -> int:
-    with tempfile.TemporaryDirectory() as folder:
-        results = await asyncio.gather(*(_check(name, Path(folder)) for name in _VIDEOS))
-    return 0 if all(results) else 1
+    # Import tardif : `updater` se sert de ce module.
+    from downloader import updater
+
+    if folder := os.environ.get("YT_DLP_DIR"):
+        await updater.activate(Path(folder))
+    results = await run()
+    for platform, reason in results.items():
+        sys.stdout.write(f"{platform} : {'ok' if reason is None else f'ÉCHEC — {reason}'}\n")
+    return 1 if any(results.values()) else 0
 
 
 if __name__ == "__main__":

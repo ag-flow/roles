@@ -6,10 +6,11 @@ backend, sur un réseau Docker qui leur est réservé, et ne publie aucun port.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import os
 from collections.abc import AsyncIterator
-from importlib.metadata import version
 from pathlib import Path
 
 import structlog
@@ -17,18 +18,45 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from downloader import tasks
+from downloader import runner, tasks, updater
 from downloader.models import TaskRequest
 
 structlog.configure(
     processors=[
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso"),
-        structlog.processors.JSONRenderer(),
+        # Accents lisibles : ce journal se lit à l'œil dans Komodo.
+        structlog.processors.JSONRenderer(ensure_ascii=False),
     ]
 )
 
-app = FastAPI(title="roles-downloader", docs_url=None, redoc_url=None, openapi_url=None)
+log = structlog.get_logger(__name__)
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    folder = os.environ.get("YT_DLP_DIR")
+    if not folder:
+        # Sans dossier conservé, la version adoptée disparaîtrait au redéploiement.
+        log.warning("yt_dlp.updates_disabled", reason="YT_DLP_DIR absent")
+        yield
+        return
+    await updater.activate(Path(folder))
+    weekly = asyncio.create_task(updater.run_weekly(Path(folder)))
+    try:
+        yield
+    finally:
+        weekly.cancel()
+        await asyncio.gather(weekly, return_exceptions=True)
+
+
+app = FastAPI(
+    title="roles-downloader",
+    lifespan=_lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 
 
 def _audio_dir() -> Path:
@@ -47,7 +75,7 @@ def health() -> dict[str, str]:
     """Prêt à télécharger : yt-dlp présent et volume audio accessible en écriture."""
     if not os.access(_audio_dir(), os.W_OK):
         raise HTTPException(status_code=503, detail="volume audio inaccessible en écriture")
-    return {"status": "ok", "yt_dlp": version("yt-dlp")}
+    return {"status": "ok", "yt_dlp": runner.active.version}
 
 
 @app.post("/tasks")

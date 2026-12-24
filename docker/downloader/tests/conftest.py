@@ -29,7 +29,8 @@ def fake_yt_dlp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[st
             "    pathlib.Path(args[args.index('-o') + 1].replace('%(ext)s', ext))"
             ".write_bytes(data)\n" + body
         )
-        monkeypatch.setattr(runner, "YT_DLP", (sys.executable, str(script)))
+        fake = runner.YtDlp((sys.executable, str(script)), "2020.01.01")
+        monkeypatch.setattr(runner, "active", fake)
         return log
 
     return install

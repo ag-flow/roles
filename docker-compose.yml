@@ -87,12 +87,15 @@ services:
     init: true
     environment:
       AUDIO_VOLUME_DIR: ${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
+      YT_DLP_DIR: /var/lib/yt-dlp
     cap_drop: [ALL]
     # Écrire dans le dossier audio du serveur, quel qu'en soit le propriétaire.
     cap_add: [DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
     volumes:
       - ${AUDIO_VOLUME_HOST_DIR:?à poser dans le .env}:${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
+      # Le yt-dlp adopté par la mise à jour hebdomadaire survit au redéploiement.
+      - yt_dlp:/var/lib/yt-dlp
     networks: [downloads]
 
   frontend:
@@ -115,6 +118,7 @@ services:
 
 volumes:
   postgres_data:
+  yt_dlp:
 
 networks:
   downloads:

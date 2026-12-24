@@ -15,7 +15,7 @@ WORKDIR /app
 RUN pip install --no-cache-dir uv
 
 COPY pyproject.toml uv.lock /app/
-# --locked : la version de yt-dlp publiée est celle qui a passé l'essai réel.
+# Version de départ ; la mise à jour hebdomadaire en installe de plus récentes à côté.
 RUN uv sync --locked --no-dev --no-cache
 
 COPY downloader/ /app/downloader/

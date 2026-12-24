@@ -30,7 +30,7 @@ Workflows GitHub Actions :
 - **`test.yml`** — déclenché sur push/PR. 4 jobs en parallèle : backend (pytest + ruff), téléchargeur (pytest + ruff), worker transcription (pytest + ruff), frontend (vitest + typecheck + lint). ~3-5 min.
 - **`build-app.yml`** — déclenché sur push `main`, `dev` et tags `v*`. Build & push matriciel de 3 images applicatives sur GHCR : `backend-roles`, `frontend-roles` et `downloader-roles`. ~3-5 min.
 
-**Mise à jour hebdomadaire de yt-dlp : pas encore en place.** L'essai réel ne peut pas tourner sur GitHub : YouTube y refuse les téléchargements (« Sign in to confirm you're not a bot », mesuré le 2026-12-23), alors que TikTok et Instagram passent. Il doit tourner sur le serveur Komodo.
+**Mise à jour hebdomadaire de yt-dlp** : elle ne passe pas par GitHub, dont YouTube bloque les machines (« Sign in to confirm you're not a bot », mesuré le 2026-12-23). Le service `downloader` s'en charge lui-même : `docs/specs/03-scrapers.md`.
 - **`build-workers.yml`** — déclenché sur push `main` et tags `v*`. Build & push matriciel de 2 images worker transcription sur GHCR : `agflow-transcription-worker` (CPU, base `python:3.12-slim`) et `agflow-transcription-worker-cuda` (GPU, base `nvidia/cuda:12.4.0-cudnn-runtime-ubuntu22.04`). ~6-10 min (CUDA plus long).
 
 **Directive** : toutes les images Docker sont buildées sur GitHub Actions, jamais en local. Aucun build sur la machine de dev Windows. Le `docker-compose.yml` pull depuis GHCR par défaut. Pour builder localement (sur LXC pve1 par exemple), copier `docker-compose.override.yml.example` vers `docker-compose.override.yml`.

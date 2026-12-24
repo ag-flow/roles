@@ -11,14 +11,34 @@ import signal
 import sys
 import tempfile
 from collections.abc import Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
-
-YT_DLP: tuple[str, ...] = (sys.executable, "-m", "yt_dlp")
+from importlib.metadata import version
 
 _COMMON_ARGS = ("--ignore-config", "--no-warnings", "--no-progress", "--socket-timeout", "30")
 _COOKIES_HEADER = b"# Netscape HTTP Cookie File"
 _NO_SOUND = "unable to obtain file audio codec"
 _MAX_REASON = 300
+
+
+@dataclass(frozen=True)
+class YtDlp:
+    """Un yt-dlp installé. Le premier mot de la commande est son interpréteur."""
+
+    command: tuple[str, ...]
+    version: str
+
+
+# Celui des téléchargements ; `updater` le remplace. Au départ, celui de l'image.
+active = YtDlp((sys.executable, "-m", "yt_dlp"), version("yt-dlp"))
+# Propre à la tâche qui le pose : pendant l'essai d'une nouvelle version, les
+# téléchargements en cours gardent la version active.
+trial: ContextVar[YtDlp | None] = ContextVar("trial", default=None)
+
+
+def current() -> YtDlp:
+    """Le yt-dlp à employer dans la tâche en cours."""
+    return trial.get() or active
 
 
 class CookiesError(ValueError):
@@ -71,12 +91,17 @@ def _reason(returncode: int, stderr: str) -> str:
 
 async def run_yt_dlp(args: list[str]) -> Result:
     """Exécute yt-dlp jusqu'au bout. Annulée, la coroutine tue le processus."""
+    command = current().command
+    # Son moteur JavaScript est installé à côté de lui, et doit passer avant
+    # celui d'une autre version.
+    path = os.pathsep.join([os.path.dirname(command[0]), os.environ.get("PATH", os.defpath)])
     process = await asyncio.create_subprocess_exec(
-        *YT_DLP,
+        *command,
         *_COMMON_ARGS,
         *args,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        env={**os.environ, "PATH": path},
         # Groupe à part : tuer yt-dlp seul laisserait tourner son ffmpeg.
         start_new_session=True,
     )

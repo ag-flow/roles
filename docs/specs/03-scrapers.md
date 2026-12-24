@@ -95,9 +95,20 @@ Pas de connexion par OAuth : yt-dlp ne la prend plus en charge pour YouTube.
 
 ## Mise à jour de yt-dlp
 
-La version est figée dans `docker/downloader/uv.lock`. Pour en changer :
-`uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs --upgrade-package deno`.
+Le service se met à jour seul, chaque lundi à 4 h UTC (`downloader/updater.py`) :
 
-`python -m downloader.check`, dans le conteneur, télécharge une vraie vidéo par plateforme et sort en
-erreur si l'une échoue. Il se lance **sur le serveur** : YouTube bloque les machines de GitHub. La
-mise à jour hebdomadaire automatique reste à mettre en place (`docs/operations/ci.md`).
+1. il installe la dernière version publiée **à côté** de celle qui tourne ;
+2. il télécharge avec elle une vraie vidéo par plateforme ;
+3. il l'adopte si les trois passent ; sinon il l'efface et garde la version en place.
+
+- La toute première tentative a lieu deux minutes après le premier démarrage. Un lundi manqué,
+  conteneur arrêté par exemple, est rattrapé au démarrage suivant.
+- La version adoptée vit dans le volume `yt_dlp` (`YT_DLP_DIR`) et survit au redéploiement. Celle de
+  l'image, figée dans `docker/downloader/uv.lock`, reprend la main si elle est plus récente ou si
+  la version adoptée ne démarre plus.
+- La version utilisée est donc celle de `GET /health`, pas forcément celle du dépôt.
+- Dans le journal du service : `yt_dlp.updated`, `yt_dlp.up_to_date`, ou `yt_dlp.update_failed` avec
+  la raison et la version gardée. Personne n'est prévenu autrement.
+
+L'essai seul se lance à la main dans le conteneur : `python -m downloader.check`. Il n'a pas lieu sur
+GitHub, dont YouTube bloque les machines.

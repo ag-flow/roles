@@ -89,10 +89,17 @@ def test_downloader_is_kept_away_from_the_rest() -> None:
         "backend",
         "downloader",
     ]
-    assert set(downloader["environment"]) == {"AUDIO_VOLUME_DIR"}
+    assert set(downloader["environment"]) == {"AUDIO_VOLUME_DIR", "YT_DLP_DIR"}
 
 
 def test_downloader_and_backend_share_the_audio_folder() -> None:
     services = _services()
 
-    assert services["downloader"]["volumes"] == services["backend"]["volumes"]
+    (audio,) = services["backend"]["volumes"]
+    assert audio in services["downloader"]["volumes"]
+
+
+def test_adopted_yt_dlp_survives_a_redeployment() -> None:
+    downloader = _services()["downloader"]
+
+    assert f"yt_dlp:{downloader['environment']['YT_DLP_DIR']}" in downloader["volumes"]

@@ -52,12 +52,12 @@ async def test_refusal_never_repeats_the_input() -> None:
     assert "adresse" in response.text
 
 
-async def test_health_reports_the_yt_dlp_version() -> None:
+async def test_health_reports_the_yt_dlp_version_in_use(fake_yt_dlp: Install) -> None:
+    fake_yt_dlp("")
     async with _client() as client:
         body = (await client.get("/health")).json()
 
-    assert body["status"] == "ok"
-    assert body["yt_dlp"].startswith("20")
+    assert body == {"status": "ok", "yt_dlp": "2020.01.01"}
 
 
 async def test_health_fails_without_a_writable_volume(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -98,3 +98,27 @@ async def test_download_stops_when_the_caller_leaves(
     assert beat.read_text() == last
     server.should_exit = True
     await serving
+
+
+async def test_startup_takes_back_the_adopted_yt_dlp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    activated: list[Path] = []
+
+    async def activate(folder: Path) -> None:
+        activated.append(folder)
+
+    monkeypatch.setattr(app_module.updater, "activate", activate)
+    monkeypatch.setenv("YT_DLP_DIR", str(tmp_path))
+
+    async with app_module.app.router.lifespan_context(app_module.app):
+        assert activated == [tmp_path]
+
+
+async def test_updates_are_off_without_a_folder_to_keep_them(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("YT_DLP_DIR", raising=False)
+
+    async with app_module.app.router.lifespan_context(app_module.app):
+        assert "yt_dlp.updates_disabled" in capsys.readouterr().out
