@@ -16,6 +16,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
     calls.push(`${method} ${url}`);
+    if (url === '/api/oauth/apps') return Response.json([]);
     if (method === 'DELETE') {
       keys = [];
       return new Response(null, { status: 204 });
@@ -81,11 +82,11 @@ describe('Clés d’API', () => {
 });
 
 describe('isMachineApi', () => {
-  it.each(['/api/jobs', '/api/jobs/123', '/api/results/123', '/mcp'])('laisse passer %s', (path) => {
+  it.each(['/api/jobs', '/api/jobs/123', '/api/results/123', '/mcp', '/oauth/token'])('laisse passer %s', (path) => {
     expect(isMachineApi(path)).toBe(true);
   });
 
-  it.each(['/api/secrets', '/api/api-keys', '/api/jobsecrets', '/jobs', '/mcpx', '/'])('protège %s', (path) => {
+  it.each(['/api/secrets', '/api/api-keys', '/api/jobsecrets', '/jobs', '/mcpx', '/oauth/authorize', '/api/oauth/request', '/'])('protège %s', (path) => {
     expect(isMachineApi(path)).toBe(false);
   });
 });

@@ -56,6 +56,8 @@ services:
       WORKER_AUTO_STOP_PERIOD_S: ${WORKER_AUTO_STOP_PERIOD_S:-60}
       WORKER_IMAGE_TAG: ${WORKER_IMAGE_TAG:-${IMAGE_TAG:-latest}}
       GHCR_OWNER: ${GHCR_OWNER:-}
+      # En https, elle ouvre la connexion de Claude par OAuth.
+      PUBLIC_URL: ${NEXTAUTH_URL:-}
       # Auth Keycloak — vide en mode tests/dev (DISABLE_AUTH=true)
       KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-}
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}

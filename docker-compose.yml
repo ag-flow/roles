@@ -35,6 +35,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?à poser dans le .env}
       CORS_ALLOW_ORIGINS: ${NEXTAUTH_URL:?à poser dans le .env}
+      # En https, elle ouvre la connexion de Claude par OAuth.
+      PUBLIC_URL: ${NEXTAUTH_URL:?à poser dans le .env}
       RESULT_RETENTION_DAYS: ${RESULT_RETENTION_DAYS:-30}
       # Scrapers et audio
       YOUTUBE_COOKIES_B64: ${YOUTUBE_COOKIES_B64:-}

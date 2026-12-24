@@ -86,9 +86,10 @@ async def prune_once(value: str, *, pool: asyncpg.Pool) -> int | None:
         )
         if not is_new:
             return None
-        # Le premier admin garde un id fixe : sans ce retrait, les clés de
-        # l'ancien compte ouvriraient celui qui sera recréé.
+        # Le premier admin garde un id fixe : sans ces retraits, les clés et les
+        # applications de l'ancien compte ouvriraient celui qui sera recréé.
         await conn.execute("DELETE FROM api_keys WHERE user_id IN (SELECT id FROM users)")
+        await conn.execute("DELETE FROM oauth_grants WHERE user_id IN (SELECT id FROM users)")
         return await conn.fetchval(
             "WITH gone AS (DELETE FROM users RETURNING 1) SELECT count(*) FROM gone"
         )

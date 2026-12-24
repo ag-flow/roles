@@ -42,14 +42,9 @@ export async function forwardTo(targetUrl: string, req: NextRequest, headers: He
   try {
     backendResp = await fetch(targetUrl, init);
   } catch (err) {
-    return NextResponse.json(
-      {
-        error: 'backend unreachable',
-        target: targetUrl,
-        cause: err instanceof Error ? err.message : String(err),
-      },
-      { status: 502 },
-    );
+    // Au journal seulement : ces réponses sont publiques, l'adresse interne ne l'est pas.
+    console.error('backend unreachable', targetUrl, err);
+    return NextResponse.json({ error: 'backend unreachable' }, { status: 502 });
   }
 
   const respHeaders = new Headers();

@@ -15,6 +15,19 @@ const nextConfig = {
   experimental: {
     instrumentationHook: true,
   },
+  // Affichée dans un autre site, la page d'accord pourrait être cliquée à l'insu de la personne.
+  async headers() {
+    return [
+      {
+        source: '/oauth/authorize',
+        headers: [
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+        ],
+      },
+    ];
+  },
   webpack: (config, { nextRuntime }) => {
     if (nextRuntime === 'nodejs') {
       // Bundle Node.js serveur : crypto est un built-in, le marquer external

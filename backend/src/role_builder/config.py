@@ -103,6 +103,9 @@ class Settings(BaseSettings):
     keycloak_client_id: str = ""
     keycloak_audience: str = ""
     disable_auth: bool = False
+    # Adresse du site vue d'Internet, en https. Elle ouvre la connexion de Claude par OAuth ;
+    # vide ou en http, celle-ci reste fermée et le MCP n'accepte que les clés d'API.
+    public_url: str = ""
 
     # Sprint 6 — Scheduler périodique (poll balance, reset mensuel)
     disable_scheduler: bool = False

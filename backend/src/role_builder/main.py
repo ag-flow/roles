@@ -30,6 +30,7 @@ from role_builder.routes import (
     health,
     jobs,
     me,
+    oauth,
     results,
     retention,
     transcription_keys,
@@ -229,7 +230,9 @@ app.include_router(retention.router, prefix="/api", tags=["retention"])
 app.include_router(version_route.router, prefix="/api", tags=["version"])
 app.include_router(apps.router, prefix="/api", tags=["apps"])
 app.include_router(auth_local.router, prefix="/api", tags=["auth-local"])
+app.include_router(oauth.router, prefix="/api", tags=["oauth"])
+app.include_router(oauth.public_router, tags=["oauth"])
 app.include_router(websocket.router, tags=["websocket"])
 
-# Serveur MCP : chaque demande présente la clé d'API d'une personne.
+# Serveur MCP : chaque demande présente la clé d'API ou le jeton d'accès d'une personne.
 app.mount("/mcp", MCPAuthMiddleware(mcp_asgi_app))

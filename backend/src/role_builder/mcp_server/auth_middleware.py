@@ -1,4 +1,4 @@
-"""Contrôle d'accès du MCP : la clé d'API d'une personne, comme en REST.
+"""Contrôle d'accès du MCP : jeton OAuth de Claude ou clé d'API d'une personne.
 
 Un middleware ASGI et non une dépendance FastAPI : le MCP est une
 sous-application montée, que les dépendances n'atteignent pas.
@@ -11,7 +11,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from role_builder.auth.dependencies import get_api_caller
+from role_builder.auth.dependencies import get_mcp_caller
+from role_builder.oauth.address import challenge
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -19,7 +20,7 @@ Send = Callable[[dict[str, Any]], Awaitable[None]]
 
 
 class MCPAuthMiddleware:
-    """Refuse toute demande sans clé valable et transmet qui la présente."""
+    """Refuse toute demande sans accès valable et transmet qui la présente."""
 
     def __init__(self, app: Callable[..., Awaitable[None]]) -> None:
         self._app = app
@@ -35,7 +36,7 @@ class MCPAuthMiddleware:
             return
         header = dict(scope["headers"]).get(b"authorization")
         try:
-            caller = await get_api_caller(header.decode("latin-1") if header else None)
+            caller = await get_mcp_caller(header.decode("latin-1") if header else None)
         except HTTPException as exc:
             await self._refuse(send, exc.status_code)
             return
@@ -44,6 +45,9 @@ class MCPAuthMiddleware:
 
     @staticmethod
     async def _refuse(send: Send, status: int) -> None:
-        headers = [(b"content-type", b"application/json"), (b"www-authenticate", b"Bearer")]
+        headers = [
+            (b"content-type", b"application/json"),
+            (b"www-authenticate", challenge().encode("latin-1")),
+        ]
         await send({"type": "http.response.start", "status": status, "headers": headers})
         await send({"type": "http.response.body", "body": b'{"error":"unauthorized"}'})

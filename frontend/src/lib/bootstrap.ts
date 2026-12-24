@@ -11,6 +11,8 @@ export const BOOTSTRAP_MESSAGES: Record<BootstrapError, string> = {
   unavailable: 'Le service ne répond pas. Réessayez dans un instant.',
 };
 
+const REFUSED = 'Connexion refusée. Vérifiez l’identifiant et le mot de passe, ou réessayez plus tard.';
+
 export interface FirstAccount {
   username: string;
   email: string;
@@ -58,6 +60,7 @@ export async function createFirstAccount({
 
 /** Le code vient de l'URL : seul un code connu donne un message. */
 export function bootstrapMessage(code: string | undefined): string | null {
+  if (code === 'refused') return REFUSED;
   return code && Object.hasOwn(BOOTSTRAP_MESSAGES, code)
     ? BOOTSTRAP_MESSAGES[code as BootstrapError]
     : null;

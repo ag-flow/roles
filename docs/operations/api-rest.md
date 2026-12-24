@@ -90,4 +90,19 @@ claude mcp add --transport http roles https://<site>/mcp \
   --header "Authorization: Bearer $ROLES_API_KEY"
 ```
 
-Il n'y a pas de connexion OAuth : un client qui n'accepte pas d'en-tête ne peut pas s'y brancher.
+## Connecter Claude sans clé (OAuth)
+
+1. Dans Claude, ajouter un connecteur personnalisé avec l'adresse `https://<site>/mcp`. Dans
+   Claude Code : `claude mcp add --transport http roles https://<site>/mcp`, puis `/mcp`.
+2. Se connecter à roles si demandé, puis choisir « Autoriser ».
+
+- L'accès n'ouvre que le MCP, au nom de la personne. Toute autre route répond 403.
+- Il se retire dans « Ma stack › Clés d'API », section « Applications autorisées » : coupé aussitôt.
+  Sans usage pendant 60 jours, il s'éteint seul.
+- Désactiver une personne dans Keycloak ne retire pas ces accès : elle doit les retirer avant, comme
+  ses clés.
+- Un jeton de rafraîchissement présenté deux fois coupe l'accès, par précaution contre le vol : il
+  suffit alors de reconnecter Claude.
+- Seules les applications d'identité `https://claude.ai/oauth/…` sont acceptées.
+- Il faut un site en `https` (`NEXTAUTH_URL`). Sinon la connexion OAuth est fermée, et seules les
+  clés d'API marchent.

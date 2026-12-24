@@ -6,10 +6,9 @@ import useSWR from 'swr';
 import { createApiKey, deleteApiKey, listApiKeys } from '@/lib/api/api-keys';
 import type { ApiKey, CreatedApiKey } from '@/lib/api/api-keys';
 import { describeError } from '@/lib/api/client';
+import { ConnectedApps } from './ConnectedApps';
+import { formatDate } from './format-date';
 import { NewKeyPanel } from './NewKeyPanel';
-
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 
 export default function ApiKeysPage() {
   const { data: keys, error, mutate } = useSWR(['api-keys'], () => listApiKeys());
@@ -100,6 +99,8 @@ export default function ApiKeysPage() {
           </li>
         ))}
       </ul>
+
+      <ConnectedApps />
     </div>
   );
 }

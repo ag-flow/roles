@@ -68,6 +68,10 @@ describe('createFirstAccount', () => {
 });
 
 describe('bootstrapMessage', () => {
+  it('explique une connexion refusée', () => {
+    expect(bootstrapMessage('refused')).toMatch(/^Connexion refusée/);
+  });
+
   it('ignore un code inconnu venu de l’URL', () => {
     expect(bootstrapMessage('exists')).toContain('existe déjà');
     expect(bootstrapMessage('<b>x</b>')).toBeNull();

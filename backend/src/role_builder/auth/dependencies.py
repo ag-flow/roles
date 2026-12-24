@@ -27,7 +27,10 @@ from role_builder.auth.keycloak import InvalidTokenError, KeycloakValidator
 from role_builder.config import TENANT_ID_DEFAULT, settings
 from role_builder.db import db_pool
 from role_builder.db_helpers.api_keys import db_get_owner
+from role_builder.db_helpers.oauth import db_get_grant_owner
 from role_builder.db_helpers.users import get_account_by_session
+from role_builder.oauth.address import mcp_address, public_origin
+from role_builder.oauth.tokens import is_access_token
 
 
 @dataclass
@@ -131,6 +134,11 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="API keys are not accepted here"
         )
+    # Un jeton OAuth n'ouvre que le MCP, par `get_mcp_caller`.
+    if is_access_token(token):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="OAuth tokens are only accepted by /mcp"
+        )
     try:
         return await _resolve_user(token)
     except InvalidTokenError as exc:
@@ -157,6 +165,28 @@ async def get_api_caller(
     owner = await db_get_owner(hash_key(token), pool=db_pool.pool)
     if owner is None:
         raise _unauthorized("Unknown API key")
+    return CurrentUser(
+        user_id=owner["user_id"],
+        username=owner["username"],
+        email=None,
+        tenant_id=owner["tenant_id"],
+    )
+
+
+async def get_mcp_caller(authorization: str | None) -> CurrentUser:
+    """Appelant du MCP : jeton OAuth de Claude, clé d'API ou session."""
+    if settings.disable_auth:
+        return _disabled_user()
+
+    token = _bearer_token(authorization)
+    if not is_access_token(token):
+        return await get_api_caller(authorization)
+    origin = public_origin()
+    owner = origin and await db_get_grant_owner(
+        hash_key(token), resource=mcp_address(origin), pool=db_pool.pool
+    )
+    if not owner:
+        raise _unauthorized("Unknown or expired access token")
     return CurrentUser(
         user_id=owner["user_id"],
         username=owner["username"],

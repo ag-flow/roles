@@ -1,8 +1,10 @@
+import { AuthError } from 'next-auth';
 import { redirect } from 'next/navigation';
 import { isKeycloakEnabled, isLocalAuthEnabled, signIn } from '@/auth';
 import { AuthButton } from '@/components/AuthButton';
 import { AuthField } from '@/components/AuthField';
 import { BootstrapForm } from '@/components/BootstrapForm';
+import { loginReturn } from '@/lib/login-return';
 import { bootstrapMessage, createFirstAccount, getBootstrapState } from '@/lib/bootstrap';
 
 // Lit les env vars (AUTH_LOCAL_ENABLED, KEYCLOAK_ISSUER_URL) à chaque requête
@@ -10,18 +12,25 @@ import { bootstrapMessage, createFirstAccount, getBootstrapState } from '@/lib/b
 // l'état où aucune méthode d'auth n'est configurée.
 export const dynamic = 'force-dynamic';
 
-async function loginWithKeycloak() {
+async function loginWithKeycloak(data: FormData) {
   'use server';
-  await signIn('keycloak', { redirectTo: '/' });
+  await signIn('keycloak', { redirectTo: loginReturn(data.get('retour')) });
 }
 
 async function loginLocally(data: FormData) {
   'use server';
-  await signIn('local-admin', {
-    username: String(data.get('username') ?? ''),
-    password: String(data.get('password') ?? ''),
-    redirectTo: '/',
-  });
+  const redirectTo = loginReturn(data.get('retour'));
+  try {
+    await signIn('local-admin', {
+      username: String(data.get('username') ?? ''),
+      password: String(data.get('password') ?? ''),
+      redirectTo,
+    });
+  } catch (error) {
+    // Une connexion réussie lève aussi, pour rediriger : seul un refus s'arrête ici.
+    if (!(error instanceof AuthError)) throw error;
+    redirect(`/login?${new URLSearchParams({ erreur: 'refused', retour: redirectTo })}`);
+  }
 }
 
 async function register(data: FormData) {
@@ -40,11 +49,12 @@ async function register(data: FormData) {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: { erreur?: string };
+  searchParams: { erreur?: string; retour?: string };
 }) {
   const state = isLocalAuthEnabled ? await getBootstrapState() : 'done';
   const message = bootstrapMessage(state === 'unavailable' ? 'unavailable' : searchParams.erreur);
   const bootstrap = state === 'required';
+  const back = <input type="hidden" name="retour" value={loginReturn(searchParams.retour)} />;
 
   return (
     <main
@@ -67,12 +77,14 @@ export default async function LoginPage({
 
       {!bootstrap && isKeycloakEnabled && (
         <form action={loginWithKeycloak} style={{ marginBottom: '2rem' }}>
+          {back}
           <AuthButton label="Se connecter avec Keycloak" color="#1f883d" />
         </form>
       )}
 
       {!bootstrap && isLocalAuthEnabled && (
         <form action={loginLocally}>
+          {back}
           <AuthField label="Identifiant" name="username" autoComplete="username" />
           <AuthField
             label="Mot de passe"
