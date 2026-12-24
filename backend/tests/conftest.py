@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
+import structlog
 from fastapi.testclient import TestClient
 
 # Stub env vars set at import time so that modules instantiating Settings()
@@ -33,6 +35,23 @@ class _StubPool:
 
     async def close(self) -> None:
         return None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def uncached_loggers() -> Iterator[None]:
+    """Empêche les journaux de se figer sur la configuration d'un autre test.
+
+    Chaque démarrage de l'application reconfigure structlog : un journal mis en
+    cache avant échapperait ensuite à `capture_logs`, selon l'ordre des tests.
+    """
+    configure = structlog.configure
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            structlog,
+            "configure",
+            lambda **options: configure(**{**options, "cache_logger_on_first_use": False}),
+        )
+        yield
 
 
 @pytest.fixture()
