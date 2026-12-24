@@ -14,7 +14,7 @@ import {
 import { listWallets } from '@/lib/api/wallets';
 import { EMPTY_KEY, NewKeyForm, walletIdFor } from './NewKeyForm';
 import type { NewKey } from './NewKeyForm';
-import { RateLimitFields, toDraft, toRateLimit } from './RateLimitFields';
+import { RateLimitFields, toDraft, toRateLimit } from '@/components/RateLimitFields';
 
 interface Props {
   onClose: () => void;

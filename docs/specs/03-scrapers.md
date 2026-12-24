@@ -13,9 +13,16 @@ Un seul programme et un seul yt-dlp. Chaque plateforme n'est qu'un petit module 
 
 | Plateforme | Vidéo | Chaîne ou compte |
 |---|---|---|
-| YouTube | oui, Shorts compris | oui (100 vidéos par défaut) |
-| TikTok | oui | oui (100 vidéos par défaut) |
-| Instagram | oui (publication, Reel) | **non** : yt-dlp le déclare en panne, refus immédiat |
+| YouTube | oui, Shorts compris | oui, en entier |
+| TikTok | oui | oui, en entier |
+| Instagram | oui (publication, Reel) | oui, en entier, **avec un compte enregistré** |
+
+La liste d'un compte Instagram vient de **gallery-dl** (`downloader/instagram_account.py`) : yt-dlp ne
+sait plus la lire, et Instagram la réserve aux personnes connectées. Seules les vidéos sont gardées,
+pas les photos. Un Reel que son auteur a retiré de sa grille manque : il n'est que dans l'onglet Reels,
+que gallery-dl lit vidéo par vidéo, au risque de faire bloquer le compte. Une demande toutes les 6 à 12 s, par page de publications : plusieurs minutes pour un
+gros compte, une heure au plus. Une liste interrompue en route est un échec, jamais une chaîne plus
+courte. Le compte employé s'expose à un blocage par Instagram : en prendre un secondaire.
 
 Audio produit : mp3 mono, 16 kHz, 32 kbit/s, soit environ 14 Mo par heure.
 
@@ -44,7 +51,6 @@ la vidéo, pas forcément sa voix.
   "url": "https://...",
   "item_id": "identifiant de la vidéo (download)",
   "prefix": "{tenant_id}/v2/{source_id}/ (download)",
-  "max_items": 100,
   "cookies_b64": "cookies.txt en base64, facultatif"
 }
 ```
@@ -79,6 +85,8 @@ Réponse `200`, `application/x-ndjson`, un événement par ligne :
 
 - `services/scraper_orchestrator.py` prend les `scraping_jobs` dans l'ordre d'arrivée, au plus
   `MAX_CONCURRENT_SCRAPERS` à la fois.
+- Chaque chaîne a son rythme, 1 vidéo toutes les 5 minutes par défaut (`sources.rate_limit_*`,
+  migration 0022), appliqué à la prise du job. Un lien d'une seule vidéo n'est jamais freiné.
 - `services/download_request.py` construit la demande. L'adresse de chaque vidéo est conservée à la
   découverte (`source_items.url`, migration 0018).
 - `services/downloader_client.py` lit le flux.
@@ -97,7 +105,7 @@ Pas de connexion par OAuth : yt-dlp ne la prend plus en charge pour YouTube.
 
 Le service se met à jour seul, chaque lundi à 4 h UTC (`downloader/updater.py`) :
 
-1. il installe la dernière version publiée **à côté** de celle qui tourne ;
+1. il installe la dernière version publiée **à côté** de celle qui tourne, et gallery-dl avec elle ;
 2. il télécharge avec elle une vraie vidéo par plateforme ;
 3. il l'adopte si les trois passent ; sinon il l'efface et garde la version en place.
 
@@ -109,6 +117,9 @@ Le service se met à jour seul, chaque lundi à 4 h UTC (`downloader/updater.py`
 - La version utilisée est donc celle de `GET /health`, pas forcément celle du dépôt.
 - Dans le journal du service : `yt_dlp.updated`, `yt_dlp.up_to_date`, ou `yt_dlp.update_failed` avec
   la raison et la version gardée. Personne n'est prévenu autrement.
+
+gallery-dl suit yt-dlp sans être essayé : lister un compte Instagram demande des cookies, que le
+service ne garde pas.
 
 L'essai seul se lance à la main dans le conteneur : `python -m downloader.check`. Il n'a pas lieu sur
 GitHub, dont YouTube bloque les machines.

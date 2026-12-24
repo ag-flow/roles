@@ -24,6 +24,10 @@ async def cancel_request(
     if request["status"] == "cancelled":
         raise AcquisitionError("ALREADY_CANCELLED", f"{request_key!r} is already cancelled")
 
+    # Avant les jobs : `on_discovery_complete`, qui en ajoute peut-être en ce
+    # moment, relit ce statut en finissant et retire alors les siens.
+    await ar.update_status(request_key, "cancelled", pool=pool)
+
     source_id = request["source_id"]
     cancelled_scraping = (
         await scraping_jobs_helper.cancel_pending_claimed(source_id, pool=pool)
@@ -36,8 +40,6 @@ async def cancel_request(
         else 0
     )
     transcribed_kept = await _count_transcribed(source_id, pool=pool) if source_id else 0
-
-    await ar.update_status(request_key, "cancelled", pool=pool)
 
     return {
         "cancelled_jobs": cancelled_scraping + cancelled_transcription,
@@ -61,7 +63,7 @@ async def retry_failed(
     source = await sources_helper.get_source(source_id, pool=pool) if source_id else None
     failed_rows = (
         await source_items_helper.list_items_by_source(
-            source_id, status="failed", limit=10_000, offset=0, pool=pool
+            source_id, status="failed", limit=None, offset=0, pool=pool
         )
         if source_id
         else []

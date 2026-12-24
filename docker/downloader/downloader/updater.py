@@ -74,6 +74,9 @@ async def _install(folder: Path) -> None:
     await _run(
         *("uv", "pip", "install", "--no-config", "--no-cache", "--only-binary", ":all:"),
         *("--python", str(folder / "bin" / "python"), "yt-dlp[default,deno]"),
+        # Suit la même mise à jour, mais sans essai : lister un compte Instagram
+        # demande des cookies, que ce service ne garde pas.
+        "gallery-dl",
     )
 
 

@@ -9,6 +9,7 @@ import asyncpg
 
 _SELECT_JOBS = """
     SELECT r.id, r.status, r.created_at, r.source_id, s.url, s.platform,
+           s.rate_limit_jobs, s.rate_limit_period_s,
            v.total, v.selected, v.audio_ready, v.transcribed, v.failed,
            v.only_title, v.only_error,
            (SELECT j.error FROM scraping_jobs j
@@ -42,6 +43,29 @@ async def db_get_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> dict
     """None si le travail n'existe pas ou appartient à quelqu'un d'autre."""
     row = await pool.fetchrow(_SELECT_JOBS + " AND r.id = $2", user_id, job_id)
     return dict(row) if row is not None else None
+
+
+async def db_set_pace(
+    job_id: UUID,
+    *,
+    user_id: UUID,
+    rate_limit_jobs: int | None,
+    rate_limit_period_s: int | None,
+    pool: asyncpg.Pool,
+) -> None:
+    """Règle le rythme de la chaîne ; sans effet sur le travail de quelqu'un d'autre."""
+    await pool.execute(
+        """
+        UPDATE sources s
+        SET rate_limit_jobs = $3, rate_limit_period_s = $4, updated_at = now()
+        FROM acquisition_requests r
+        WHERE r.id = $1 AND r.user_id = $2 AND s.id = r.source_id
+        """,
+        job_id,
+        user_id,
+        rate_limit_jobs,
+        rate_limit_period_s,
+    )
 
 
 async def db_list_videos(source_id: UUID, *, pool: asyncpg.Pool) -> list[dict[str, Any]]:

@@ -26,14 +26,27 @@ _SELECT_NEXT_SQL = """
         WHERE t.status = 'pending' AND r.user_id IS NOT NULL
         GROUP BY r.user_id
         HAVING count(*) >= $1
+    ), paced AS MATERIALIZED (
+        -- Chaînes ayant épuisé leur rythme. `claimed_at` survit à la fin du job
+        -- et à un redémarrage : aucun des deux n'accélère la chaîne.
+        SELECT s.id
+        FROM sources s
+        JOIN scraping_jobs j ON j.source_id = s.id AND j.command = 'download'
+        WHERE j.claimed_at > now() - s.rate_limit_period_s * interval '1 second'
+          -- Une vidéo seule n'est pas une chaîne : sa relance n'attend pas.
+          AND (SELECT count(*) FROM source_items i WHERE i.source_id = s.id) > 1
+        GROUP BY s.id
+        HAVING count(*) >= s.rate_limit_jobs
     )
     SELECT id, source_id, source_item_id, tenant_id, credentials_id,
            command, priority, attempts
     FROM scraping_jobs
     WHERE status = 'pending'
-      AND (command <> 'download' OR source_id NOT IN (
-          SELECT r.source_id FROM acquisition_requests r JOIN held USING (user_id)
-          WHERE r.source_id IS NOT NULL))
+      AND (command <> 'download' OR (
+          source_id NOT IN (SELECT id FROM paced)
+          AND source_id NOT IN (
+              SELECT r.source_id FROM acquisition_requests r JOIN held USING (user_id)
+              WHERE r.source_id IS NOT NULL)))
     ORDER BY priority DESC, created_at ASC
     FOR UPDATE OF scraping_jobs SKIP LOCKED
     LIMIT 1

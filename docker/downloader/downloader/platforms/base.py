@@ -2,12 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
-
-
-def _always_listable(_url: str) -> str | None:
-    return None
 
 
 @dataclass(frozen=True)
@@ -21,5 +16,3 @@ class Platform:
     extractors: str
     # Sélection du format sonore (option -f de yt-dlp).
     audio_format: str = "ba/b"
-    # Raison pour laquelle cette adresse ne peut pas être énumérée, sinon None.
-    list_refusal: Callable[[str], str | None] = _always_listable

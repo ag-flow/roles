@@ -1,5 +1,7 @@
 'use client';
 
+import type { RateLimit } from '@/lib/types';
+
 export interface RateLimitDraft {
   enabled: boolean;
   jobs: string;
@@ -7,17 +9,12 @@ export interface RateLimitDraft {
   unit: number;
 }
 
-export interface RateLimit {
-  rate_limit_jobs: number | null;
-  rate_limit_period_s: number | null;
-}
-
 const UNITS = [
   { seconds: 60, label: 'minutes' },
   { seconds: 3600, label: 'heures' },
   { seconds: 86400, label: 'jours' },
 ];
-// Bornes du backend (schemas/transcription_keys.py).
+// Bornes du backend (schemas/rate_limit.py).
 const MAX_JOBS = 1000;
 const MAX_PERIOD_S = 30 * 86400;
 

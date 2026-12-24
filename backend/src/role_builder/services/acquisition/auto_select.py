@@ -15,6 +15,7 @@ from uuid import UUID
 import asyncpg
 
 from role_builder.db_helpers import acquisition_requests as ar
+from role_builder.db_helpers import scraping_jobs
 from role_builder.db_helpers import sources as sources_helper
 from role_builder.services.acquisition.selection import (
     apply_selection,
@@ -54,4 +55,7 @@ async def on_discovery_complete(
         credentials_id=source.get("credentials_id") if source else None,
         pool=pool,
     )
-    await ar.update_status(request["request_key"], "acquiring", pool=pool)
+    # Mettre en file une grosse chaîne prend plusieurs secondes : annulée pendant
+    # ce temps, elle ne doit laisser aucun téléchargement derrière elle.
+    if not await ar.start_acquiring(request["request_key"], pool=pool):
+        await scraping_jobs.cancel_pending_claimed(source_id, pool=pool)

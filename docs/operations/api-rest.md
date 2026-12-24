@@ -26,6 +26,17 @@ vidéos suivantes attendent leur tour à l'étape `audio_ready`.
 Au-delà de 20 audios en attente pour une même personne, ses téléchargements patientent aussi : les
 vidéos restent alors à l'étape `waiting`, et repartent à mesure que la file se vide.
 
+Toutes les vidéos d'une chaîne sont prises, une toutes les 5 minutes par défaut. Le rythme se règle
+sur le travail ouvert, à l'écran, ou par l'API ; les deux champs à `null` le retirent :
+
+```bash
+curl -X PATCH https://<site>/api/jobs/{id} \
+  -H "Authorization: Bearer $ROLES_API_KEY" -H "Content-Type: application/json" \
+  -d '{"rate_limit_jobs": 2, "rate_limit_period_s": 3600}'
+```
+
+Un compte Instagram ne se liste qu'avec un compte Instagram enregistré dans « Ma stack ».
+
 ## Portée d'une clé
 
 - Elle agit au nom de la personne qui l'a créée : ses travaux, son compte de plateforme, ses résultats.

@@ -37,6 +37,11 @@ export function retryLabel(job: Job): string | null {
   return failed > 1 ? `Relancer les ${failed} vidéos en échec` : 'Relancer la vidéo en échec';
 }
 
+/** Le rythme n'a de sens que sur une chaîne dont il reste des vidéos à prendre. */
+export function hasPace(job: Job): boolean {
+  return job.counts.total > 1 && job.status !== 'succeeded' && job.error !== 'CANCELLED';
+}
+
 export function describeVideo(video: JobVideo): string {
   if (video.status === 'succeeded') return 'Transcription prête';
   if (video.status === 'failed') return describeFailure(video.error);

@@ -25,7 +25,6 @@ class TaskRequest(BaseModel):
     # ni `..` ne peut passer ces motifs.
     item_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     prefix: str | None = Field(default=None, pattern=rf"^{_UUID}/v2/{_UUID}/$")
-    max_items: int = Field(default=100, ge=1, le=5000)
     cookies_b64: SecretStr | None = None
 
     @field_validator("url")

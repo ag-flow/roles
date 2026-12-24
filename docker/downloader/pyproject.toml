@@ -8,6 +8,7 @@ dependencies = [
     "structlog>=24.1",
     # `deno` : YouTube exige un moteur JavaScript pour livrer tous ses formats.
     "yt-dlp[default,deno]",
+    "gallery-dl>=1.32.23",
 ]
 
 [project.optional-dependencies]

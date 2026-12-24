@@ -76,11 +76,16 @@ def cookies_args(cookies_b64: str | None) -> Iterator[list[str]]:
             os.unlink(path)
 
 
+_UNKNOWN_ADDRESS = "No suitable extractor found"
+
+
 def _reason(returncode: int, stderr: str) -> str:
     if returncode == 0:
         return ""
     if _NO_SOUND in stderr:
         return "cette vidéo n'a pas de son"
+    if _UNKNOWN_ADDRESS in stderr:
+        return "cette adresse n'est ni une vidéo ni une chaîne"
     errors = [line for line in stderr.splitlines() if line.startswith("ERROR:")]
     if not errors:
         return f"yt-dlp a échoué (code {returncode})"
@@ -91,14 +96,34 @@ def _reason(returncode: int, stderr: str) -> str:
 
 async def run_yt_dlp(args: list[str]) -> Result:
     """Exécute yt-dlp jusqu'au bout. Annulée, la coroutine tue le processus."""
-    command = current().command
+    returncode, stdout, stderr = await _execute([*current().command, *_COMMON_ARGS, *args])
+    return Result(returncode=returncode, stdout=stdout, reason=_reason(returncode, stderr))
+
+
+async def run_gallery_dl(args: list[str]) -> Result:
+    """Exécute gallery-dl, qui écrit ses erreurs dans sa réponse et non à part."""
+    returncode, stdout, stderr = await _execute([*_gallery_dl(), *args])
+    if stdout.strip():
+        return Result(returncode=0, stdout=stdout, reason="")
+    reason = stderr.strip().splitlines()[-1][:_MAX_REASON] if stderr.strip() else "aucune réponse"
+    return Result(returncode=returncode or 1, stdout="", reason=f"gallery-dl a échoué : {reason}")
+
+
+def _gallery_dl() -> list[str]:
+    python = current().command[0]
+    # Installé à côté de yt-dlp par la mise à jour hebdomadaire. Une version
+    # adoptée avant son arrivée ne l'a pas : c'est alors celui de l'image.
+    if not os.path.isfile(os.path.join(os.path.dirname(python), "gallery-dl")):
+        python = sys.executable
+    return [python, "-m", "gallery_dl"]
+
+
+async def _execute(command: list[str]) -> tuple[int, str, str]:
     # Son moteur JavaScript est installé à côté de lui, et doit passer avant
     # celui d'une autre version.
     path = os.pathsep.join([os.path.dirname(command[0]), os.environ.get("PATH", os.defpath)])
     process = await asyncio.create_subprocess_exec(
         *command,
-        *_COMMON_ARGS,
-        *args,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         env={**os.environ, "PATH": path},
@@ -112,9 +137,8 @@ async def run_yt_dlp(args: list[str]) -> Result:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
             await process.wait()
-    returncode = process.returncode or 0
-    return Result(
-        returncode=returncode,
-        stdout=stdout.decode("utf-8", errors="replace"),
-        reason=_reason(returncode, stderr.decode("utf-8", errors="replace")),
+    return (
+        process.returncode or 0,
+        stdout.decode("utf-8", errors="replace"),
+        stderr.decode("utf-8", errors="replace"),
     )

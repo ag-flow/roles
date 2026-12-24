@@ -116,11 +116,14 @@ async def list_items_by_source(
     title_contains: str | None = None,
     status: str | None = None,
     selected: bool | None = None,
-    limit: int = 50,
+    limit: int | None = 50,
     offset: int = 0,
     pool: asyncpg.Pool,
 ) -> list[dict[str, Any]]:
-    """List items of a source with optional filters; ordered by published_at desc."""
+    """List items of a source with optional filters; ordered by published_at desc.
+
+    `limit=None` les rend tous.
+    """
     clauses = ["source_id = $1"]
     params: list[Any] = [source_id]
 

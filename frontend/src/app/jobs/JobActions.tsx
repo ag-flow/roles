@@ -3,9 +3,10 @@
 import { useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { describeError } from '@/lib/api/client';
-import { retryJob } from '@/lib/api/jobs';
+import { RateLimitEditor } from '@/components/RateLimitEditor';
+import { retryJob, setPace } from '@/lib/api/jobs';
 import type { Job } from '@/lib/api/jobs';
-import { retryLabel } from './labels';
+import { hasPace, retryLabel } from './labels';
 
 export function JobActions({ job }: { job: Job }) {
   const { mutate } = useSWRConfig();
@@ -13,12 +14,14 @@ export function JobActions({ job }: { job: Job }) {
   const [refusal, setRefusal] = useState<string | null>(null);
   const label = retryLabel(job);
 
+  const refresh = () => Promise.all([mutate(['jobs']), mutate(['job', job.id])]);
+
   const retry = async () => {
     setSending(true);
     setRefusal(null);
     try {
       await retryJob(job.id);
-      await Promise.all([mutate(['jobs']), mutate(['job', job.id])]);
+      await refresh();
     } catch (e) {
       setRefusal(describeError(e));
     } finally {
@@ -39,6 +42,15 @@ export function JobActions({ job }: { job: Job }) {
         </button>
       )}
       <a href={job.url} target="_blank" rel="noopener noreferrer">Ouvrir le lien</a>
+      {hasPace(job) && (
+        <RateLimitEditor
+          value={job}
+          onSave={async (limit) => {
+            await setPace(job.id, limit);
+            await refresh();
+          }}
+        />
+      )}
       {refusal && <span role="alert" style={{ color: '#b91c1c' }}>{refusal}</span>}
     </div>
   );

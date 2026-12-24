@@ -85,3 +85,9 @@ export interface KeyUsage {
   last_balance_check_at: string | null;
   current_balance_usd: number | null;
 }
+
+/** Au plus `rate_limit_jobs` vidéos par `rate_limit_period_s` ; nuls : pas de limite. */
+export interface RateLimit {
+  rate_limit_jobs: number | null;
+  rate_limit_period_s: number | null;
+}

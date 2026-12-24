@@ -169,15 +169,15 @@ async def test_discover_lists_the_videos(fake_yt_dlp: Install, audio_dir: Path) 
         url="https://www.tiktok.com/@n",
         item_id=None,
         prefix=None,
-        max_items=2,
     )
 
     discovered = events[-2]
     assert discovered["type"] == "discovered"
-    assert discovered["total"] == 2
+    assert discovered["total"] == 3
     assert [(i["id"], i["url"], i["duration_s"]) for i in discovered["items"]] == [
         ("a", "https://www.tiktok.com/@n/video/a", 12),
         ("b", "https://www.tiktok.com/@n/video/b", None),
+        ("c", "https://www.tiktok.com/@n/video/c", None),
     ]
     assert discovered["items"][1]["published_at"] == "2026-01-02T00:00:00Z"
     assert events[-1] == {"type": "_exit", "returncode": 0}
@@ -192,29 +192,22 @@ async def test_discover_failure_is_reported(fake_yt_dlp: Install, audio_dir: Pat
     assert events[-1]["returncode"] == 2
 
 
+async def test_address_of_neither_a_video_nor_a_channel_is_explained(
+    fake_yt_dlp: Install, audio_dir: Path
+) -> None:
+    fake_yt_dlp("sys.exit('ERROR: No suitable extractor found for URL https://x')")
+
+    events = await _run(audio_dir, command="discover")
+
+    assert events[-2]["error"] == "cette adresse n'est ni une vidéo ni une chaîne"
+
+
 async def test_empty_discovery_is_a_failure(fake_yt_dlp: Install, audio_dir: Path) -> None:
     fake_yt_dlp("pass")
 
     events = await _run(audio_dir, command="discover")
 
     assert events[-2] == {"type": "error", "error": "aucune vidéo trouvée à cette adresse"}
-
-
-@pytest.mark.parametrize("path", ["nasa/", "nasa", "nasa/reels/"])
-async def test_instagram_account_is_refused_clearly(
-    fake_yt_dlp: Install, audio_dir: Path, path: str
-) -> None:
-    log = fake_yt_dlp("pass")
-
-    events = await _run(
-        audio_dir,
-        platform="instagram",
-        command="discover",
-        url=f"https://www.instagram.com/{path}",
-    )
-
-    assert "lien d'une vidéo" in events[-2]["error"]
-    assert not log.exists()
 
 
 async def test_silent_process_sends_heartbeats_then_is_killed(

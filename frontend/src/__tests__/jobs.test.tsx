@@ -8,6 +8,7 @@ const COUNTS = { total: 1, audio_ready: 0, succeeded: 0, failed: 0 };
 const JOB: Job = {
   id: 'j1', url: 'https://www.youtube.com/@chaine', platform: 'youtube', title: null,
   status: 'in_progress', error: null, counts: COUNTS, created_at: '2026-12-24T10:00:00Z',
+  rate_limit_jobs: 1, rate_limit_period_s: 300,
 };
 const VIDEO = {
   id: 'v1', url: 'https://youtu.be/v1', title: 'Première', duration_s: 60,
@@ -31,6 +32,11 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
     calls.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    if (method === 'PATCH') {
+      const pace = JSON.parse(String(init.body)) as Partial<Job>;
+      jobs = jobs.map((j) => (url.endsWith(j.id) ? { ...j, ...pace } : j));
+      return Response.json({});
+    }
     if (method === 'POST') {
       if (refusal) return Response.json({ detail: refusal }, { status: 400 });
       if (url.endsWith('/retry')) {
@@ -144,6 +150,35 @@ describe('Travaux', () => {
     await screen.findByRole('link', { name: 'Ouvrir le lien' });
 
     expect(screen.queryByRole('button', { name: /Relancer/ })).not.toBeInTheDocument();
+  });
+
+  it('montre le rythme d’une chaîne et permet de le changer', async () => {
+    jobs = [{ ...JOB, counts: { ...COUNTS, total: 40 } }];
+    open();
+    const every = await screen.findByLabelText('Durée de la période');
+    expect(screen.getByLabelText('Nombre de vidéos')).toHaveValue(1);
+    expect(every).toHaveValue(5);
+
+    fireEvent.change(every, { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le rythme' }));
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Enregistrer le rythme' })).not.toBeInTheDocument());
+    expect(calls).toContainEqual({
+      method: 'PATCH', url: '/api/jobs/j1', body: { rate_limit_jobs: 1, rate_limit_period_s: 600 },
+    });
+    expect(screen.getByLabelText('Durée de la période')).toHaveValue(10);
+  });
+
+  it.each([
+    ['une seule vidéo', { counts: COUNTS }],
+    ['une chaîne terminée', { status: 'succeeded', counts: { ...COUNTS, total: 3, succeeded: 3 } }],
+    ['une chaîne annulée', { status: 'failed', error: 'CANCELLED', counts: { ...COUNTS, total: 3 } }],
+  ] as [string, Partial<Job>][])('ne propose pas de rythme pour %s', async (_, fields) => {
+    jobs = [{ ...JOB, ...fields }];
+    open();
+    await screen.findByRole('link', { name: 'Ouvrir le lien' });
+
+    expect(screen.queryByLabelText('Limiter le rythme')).not.toBeInTheDocument();
   });
 
   it('dit pourquoi la relance est refusée', async () => {

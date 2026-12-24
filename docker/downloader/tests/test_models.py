@@ -53,7 +53,6 @@ def test_missing_scheme_is_completed() -> None:
         {"prefix": None},
         {"platform": "vimeo"},
         {"command": "shell"},
-        {"max_items": 0},
         {"inconnu": 1},
     ],
 )

@@ -2,17 +2,16 @@
 
 import { useState } from 'react';
 import { describeError } from '@/lib/api/client';
-import { updateKey } from '@/lib/api/transcription-keys';
-import type { TranscriptionKey } from '@/lib/types';
+import type { RateLimit } from '@/lib/types';
 import { RateLimitFields, toDraft, toRateLimit } from './RateLimitFields';
 import type { RateLimitDraft } from './RateLimitFields';
 
 interface Props {
-  keyData: TranscriptionKey;
-  onChanged: () => void | Promise<void>;
+  value: RateLimit;
+  onSave: (limit: RateLimit) => Promise<void>;
 }
 
-export function KeyRateLimit({ keyData, onChanged }: Props) {
+export function RateLimitEditor({ value, onSave }: Props) {
   // null : rien en cours de saisie, l'écran suit la valeur enregistrée.
   const [edited, setEdited] = useState<RateLimitDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -24,8 +23,7 @@ export function KeyRateLimit({ keyData, onChanged }: Props) {
     setSaving(true);
     setError(null);
     try {
-      await updateKey(keyData.id, limit);
-      await onChanged();
+      await onSave(limit);
       setEdited(null);
     } catch (e) {
       setError(describeError(e));
@@ -36,7 +34,7 @@ export function KeyRateLimit({ keyData, onChanged }: Props) {
 
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-      <RateLimitFields draft={edited ?? toDraft(keyData)} onChange={setEdited} />
+      <RateLimitFields draft={edited ?? toDraft(value)} onChange={setEdited} />
       {edited !== null && (
         <button
           type="button"

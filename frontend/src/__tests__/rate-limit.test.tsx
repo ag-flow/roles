@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { KeyRateLimit } from '@/app/my-stack/transcription-services/KeyRateLimit';
+import { KeySettings } from '@/app/my-stack/transcription-services/KeySettings';
 import type { TranscriptionKey } from '@/lib/types';
 
 const bodies: unknown[] = [];
@@ -21,7 +21,7 @@ afterEach(() => {
 function open(jobs: number | null, period: number | null) {
   const onChanged = vi.fn();
   const keyData = { id: 'k1', rate_limit_jobs: jobs, rate_limit_period_s: period } as TranscriptionKey;
-  render(<KeyRateLimit keyData={keyData} onChanged={onChanged} />);
+  render(<KeySettings keyData={keyData} onChanged={onChanged} />);
   return onChanged;
 }
 

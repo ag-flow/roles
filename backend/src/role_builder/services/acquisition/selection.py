@@ -65,7 +65,7 @@ async def resolve_item_ids_from_filters(
 ) -> list[UUID]:
     """Traduit les filtres déclaratifs en liste d'item_ids matchant (§2.1)."""
     kwargs = resolve_item_filters(filters)
-    limit = kwargs.pop("limit", 10_000)
+    limit = kwargs.pop("limit", None)
     rows = await source_items_helper.list_items_by_source(
         source_id, limit=limit, offset=0, pool=pool, **kwargs
     )

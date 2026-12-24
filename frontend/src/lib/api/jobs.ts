@@ -1,10 +1,11 @@
+import type { RateLimit } from '@/lib/types';
 import { api } from './client';
 
 export type JobStatus = 'in_progress' | 'succeeded' | 'completed_with_failures' | 'failed';
 export type VideoStatus = 'in_progress' | 'succeeded' | 'failed';
 export type VideoStep = 'waiting' | 'downloading' | 'audio_ready' | 'transcribing';
 
-export interface Job {
+export interface Job extends RateLimit {
   id: string;
   url: string;
   platform: string;
@@ -53,4 +54,8 @@ export async function submitJob(url: string): Promise<Job> {
 
 export async function retryJob(id: string): Promise<Job> {
   return api<Job>(`/api/jobs/${id}/retry`, { method: 'POST' });
+}
+
+export async function setPace(id: string, limit: RateLimit): Promise<Job> {
+  return api<Job>(`/api/jobs/${id}`, { method: 'PATCH', body: JSON.stringify(limit) });
 }

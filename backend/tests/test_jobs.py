@@ -271,6 +271,7 @@ async def test_downloads_wait_while_too_many_audios_are_waiting(
     pool: asyncpg.Pool,
 ) -> None:
     await _submit(client, CHANNEL)
+    await pool.execute("UPDATE sources SET rate_limit_jobs = NULL, rate_limit_period_s = NULL")
     await _discover(pool, MAX_WAITING_AUDIOS + 2)
     for n in range(MAX_WAITING_AUDIOS):
         job = await claim_next_pending_job("test", pool=pool)

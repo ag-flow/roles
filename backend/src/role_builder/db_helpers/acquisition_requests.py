@@ -90,6 +90,16 @@ async def update_status(request_key: str, status: str, *, pool: asyncpg.Pool) ->
         await conn.execute(query, status, request_key)
 
 
+async def start_acquiring(request_key: str, *, pool: asyncpg.Pool) -> bool:
+    """Passe la requête `acquiring` ; faux si elle a été annulée entre-temps."""
+    updated = await pool.fetchval(
+        "UPDATE acquisition_requests SET status = 'acquiring', updated_at = now() "
+        "WHERE request_key = $1 AND status <> 'cancelled' RETURNING id",
+        request_key,
+    )
+    return updated is not None
+
+
 async def list_requests(
     *,
     status: str | None = None,

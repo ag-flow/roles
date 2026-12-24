@@ -11,15 +11,16 @@ import json
 import shutil
 import tempfile
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 import structlog
 
+from downloader import instagram_account
 from downloader.models import TaskRequest
 from downloader.platforms import PLATFORMS
-from downloader.runner import CookiesError, Result, cookies_args, run_yt_dlp
+from downloader.runner import CookiesError, Result, cookies_args, run_gallery_dl, run_yt_dlp
 
 log = structlog.get_logger(__name__)
 
@@ -56,16 +57,21 @@ async def run(request: TaskRequest, *, audio_dir: Path) -> AsyncIterator[Event]:
     yield {"type": "_exit", "returncode": returncode}
 
 
-async def _supervise(request: TaskRequest, args: list[str]) -> AsyncIterator[Event | Result]:
-    """Rend des signes de vie pendant yt-dlp, puis son résultat."""
-    platform = PLATFORMS[request.platform]
+def _yt_dlp(request: TaskRequest, args: list[str]) -> AsyncIterator[Event | Result]:
+    extractors = ["--ies", PLATFORMS[request.platform].extractors]
+    # `--` : une adresse ne doit jamais être lue comme une option.
+    return _supervise(request, run_yt_dlp, [*extractors, *args, "--", request.url])
+
+
+async def _supervise(
+    request: TaskRequest, tool: Callable[[list[str]], Awaitable[Result]], args: list[str]
+) -> AsyncIterator[Event | Result]:
+    """Rend des signes de vie pendant que l'outil travaille, puis son résultat."""
     cookies = request.cookies_b64.get_secret_value() if request.cookies_b64 else None
     deadline = time.monotonic() + TIMEOUT_S
     try:
         with cookies_args(cookies) as cookie_options:
-            # `--` : une adresse ne doit jamais être lue comme une option.
-            command = ["--ies", platform.extractors, *cookie_options, *args, "--", request.url]
-            process = asyncio.create_task(run_yt_dlp(command))
+            process = asyncio.ensure_future(tool([*cookie_options, *args]))
             try:
                 while not process.done():
                     if time.monotonic() > deadline:
@@ -83,9 +89,9 @@ async def _supervise(request: TaskRequest, args: list[str]) -> AsyncIterator[Eve
 
 
 async def _discover(request: TaskRequest) -> AsyncIterator[Event]:
-    refusal = PLATFORMS[request.platform].list_refusal(request.url)
-    if refusal:
-        yield {"type": "error", "error": refusal}
+    if request.platform == "instagram" and (name := instagram_account.account_name(request.url)):
+        async for event in _discover_instagram_account(request, name):
+            yield event
         return
     args = [
         "--flat-playlist",
@@ -93,21 +99,40 @@ async def _discover(request: TaskRequest) -> AsyncIterator[Event]:
         # cette option, coller son lien prendrait toute la playlist.
         "--no-playlist",
         "--dump-json",
-        "--playlist-end",
-        str(request.max_items),
     ]
-    async for step in _supervise(request, args):
+    async for step in _yt_dlp(request, args):
         if not isinstance(step, Result):
             yield step
         elif step.returncode != 0:
             yield {"type": "error", "error": step.reason}
-        elif items := _parse_items(step.stdout, limit=request.max_items):
-            yield {"type": "discovered", "total": len(items), "items": items}
         else:
-            yield {"type": "error", "error": "aucune vidéo trouvée à cette adresse"}
+            yield _discovered(_parse_items(step.stdout))
 
 
-def _parse_items(stdout: str, *, limit: int) -> list[Event]:
+async def _discover_instagram_account(request: TaskRequest, name: str) -> AsyncIterator[Event]:
+    if request.cookies_b64 is None:
+        yield {"type": "error", "error": instagram_account.LOGIN_REQUIRED}
+        return
+    args = instagram_account.listing_args(name)
+    async for step in _supervise(request, run_gallery_dl, args):
+        if not isinstance(step, Result):
+            yield step
+        elif step.returncode != 0:
+            yield {"type": "error", "error": step.reason}
+        else:
+            try:
+                yield _discovered(instagram_account.parse_videos(step.stdout))
+            except instagram_account.ListingError as exc:
+                yield {"type": "error", "error": str(exc)}
+
+
+def _discovered(items: list[Event]) -> Event:
+    if not items:
+        return {"type": "error", "error": "aucune vidéo trouvée à cette adresse"}
+    return {"type": "discovered", "total": len(items), "items": items}
+
+
+def _parse_items(stdout: str) -> list[Event]:
     items = []
     for line in stdout.splitlines():
         try:
@@ -128,8 +153,7 @@ def _parse_items(stdout: str, *, limit: int) -> list[Event]:
                 "thumbnail_url": entry.get("thumbnail"),
             }
         )
-    # yt-dlp applique sa limite à chaque onglet d'une chaîne, pas au total.
-    return items[:limit]
+    return items
 
 
 def _iso_date(upload_date: str | None) -> str | None:
@@ -174,7 +198,7 @@ async def _download(request: TaskRequest, audio_dir: Path) -> AsyncIterator[Even
         str(workdir / "audio.%(ext)s"),
     ]
     try:
-        async for step in _supervise(request, args):
+        async for step in _yt_dlp(request, args):
             if isinstance(step, Result):
                 yield _store(request, step, workdir / "audio.mp3", folder)
             else:

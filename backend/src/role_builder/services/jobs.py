@@ -10,8 +10,22 @@ import asyncpg
 
 from role_builder.db_helpers import acquisition_requests as ar
 from role_builder.db_helpers import credentials
-from role_builder.db_helpers.jobs import db_get_job, db_list_jobs, db_list_videos, db_retry_job
-from role_builder.schemas.jobs import Job, JobCounts, JobDetail, JobStatus, JobVideo, VideoStep
+from role_builder.db_helpers.jobs import (
+    db_get_job,
+    db_list_jobs,
+    db_list_videos,
+    db_retry_job,
+    db_set_pace,
+)
+from role_builder.schemas.jobs import (
+    Job,
+    JobCounts,
+    JobDetail,
+    JobStatus,
+    JobVideo,
+    SetPaceRequest,
+    VideoStep,
+)
 from role_builder.services.acquisition.errors import AcquisitionError
 from role_builder.services.acquisition.status_shape import derive_display_status
 from role_builder.services.acquisition.submission import submit_acquisition
@@ -65,6 +79,14 @@ async def retry_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
     return _job(await _require_job(job_id, user_id=user_id, pool=pool))
 
 
+async def set_pace(
+    job_id: UUID, pace: SetPaceRequest, *, user_id: UUID, pool: asyncpg.Pool
+) -> Job:
+    """Change le rythme d'une chaîne ; il vaut dès la vidéo suivante."""
+    await db_set_pace(job_id, user_id=user_id, pool=pool, **pace.model_dump())
+    return _job(await _require_job(job_id, user_id=user_id, pool=pool))
+
+
 async def list_jobs(*, user_id: UUID, limit: int, pool: asyncpg.Pool) -> list[Job]:
     return [_job(row) for row in await db_list_jobs(user_id=user_id, limit=limit, pool=pool)]
 
@@ -100,6 +122,8 @@ def _job(row: dict[str, Any]) -> Job:
             succeeded=row["transcribed"],
             failed=row["failed"],
         ),
+        rate_limit_jobs=row["rate_limit_jobs"],
+        rate_limit_period_s=row["rate_limit_period_s"],
         created_at=row["created_at"],
     )
 

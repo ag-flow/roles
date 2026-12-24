@@ -11,9 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from role_builder.auth.dependencies import CurrentUser, get_api_caller
 from role_builder.db import db_pool
-from role_builder.schemas.jobs import Job, JobDetail, SubmitJobRequest
+from role_builder.schemas.jobs import Job, JobDetail, SetPaceRequest, SubmitJobRequest
 from role_builder.services.acquisition.errors import AcquisitionError
-from role_builder.services.jobs import get_job, list_jobs, retry_job, submit_job
+from role_builder.services.jobs import get_job, list_jobs, retry_job, set_pace, submit_job
 
 router = APIRouter()
 log = structlog.get_logger(__name__)
@@ -52,6 +52,17 @@ async def read(job_id: UUID, user: Caller) -> JobDetail:
         return await get_job(job_id, user_id=user.user_id, pool=db_pool.pool)
     except AcquisitionError as exc:
         raise HTTPException(status_code=404, detail=exc.to_dict()["error"]) from exc
+
+
+@router.patch("/jobs/{job_id}")
+async def change_pace(job_id: UUID, request: SetPaceRequest, user: Caller) -> Job:
+    """Règle le rythme de téléchargement d'une chaîne."""
+    try:
+        job = await set_pace(job_id, request, user_id=user.user_id, pool=db_pool.pool)
+    except AcquisitionError as exc:
+        raise HTTPException(status_code=404, detail=exc.to_dict()["error"]) from exc
+    log.info("job.pace_changed", job_id=str(job_id), **request.model_dump())
+    return job
 
 
 @router.post("/jobs/{job_id}/retry", status_code=status.HTTP_202_ACCEPTED)
