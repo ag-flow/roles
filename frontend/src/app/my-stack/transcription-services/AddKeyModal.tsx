@@ -1,14 +1,19 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
 import useSWR from 'swr';
+import { describeError } from '@/lib/api/client';
 import { createKey } from '@/lib/api/transcription-keys';
 import {
+  createSecret,
+  deleteSecret,
   listSecrets,
   SECRET_TYPE_LABELS,
   TRANSCRIPTION_SECRET_TYPES,
 } from '@/lib/api/secrets';
+import { listWallets } from '@/lib/api/wallets';
+import { EMPTY_KEY, NewKeyForm, walletIdFor } from './NewKeyForm';
+import type { NewKey } from './NewKeyForm';
 
 interface Props {
   onClose: () => void;
@@ -18,7 +23,10 @@ interface Props {
 export function AddKeyModal({ onClose, onSaved }: Props) {
   const { data: secrets, isLoading } = useSWR(['secrets'], () => listSecrets());
 
+  const { data: wallets, isLoading: walletsLoading } = useSWR(['wallets'], () => listWallets());
+
   const [secretId, setSecretId] = useState('');
+  const [newKey, setNewKey] = useState<NewKey | null>(null);
   const [label, setLabel] = useState('');
   const [workersCount, setWorkersCount] = useState(1);
   const [isPrimary, setIsPrimary] = useState(false);
@@ -32,24 +40,46 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
 
   const effectiveSecretId = secretId !== '' ? secretId : transcriptionSecrets[0]?.id ?? '';
 
-  const handleSubmit = async () => {
-    if (!effectiveSecretId) {
-      setError('Sélectionne un secret');
-      return;
+  const hasSavedKeys = transcriptionSecrets.length > 0;
+  // Rien à choisir dans la liste : la saisie s'ouvre d'elle-même.
+  const typedKey = newKey ?? (hasSavedKeys ? null : EMPTY_KEY);
+  const typedValue = typedKey?.value.trim() ?? '';
+  // Coffres encore inconnus : la clé partirait en base au lieu du coffre.
+  const ready = typedKey !== null ? typedValue !== '' && !walletsLoading : effectiveSecretId !== '';
+
+  const addKey = (id: string) =>
+    createKey({
+      secret_id: id,
+      label: label.trim() || null,
+      workers_count: workersCount,
+      is_primary: isPrimary,
+      is_fallback: isFallback,
+    });
+
+  const addTypedKey = async (typed: NewKey) => {
+    const secret = await createSecret({
+      secret_type: typed.service,
+      label: label.trim() || SECRET_TYPE_LABELS[typed.service],
+      value: typedValue,
+      wallet_id: walletIdFor(typed, wallets ?? []),
+    });
+    try {
+      await addKey(secret.id);
+    } catch (e) {
+      // Clé refusée : sans ce retrait, chaque essai laisserait un secret inutile.
+      await deleteSecret(secret.id);
+      throw e;
     }
+  };
+
+  const handleSubmit = async () => {
     setSubmitting(true);
     setError(null);
     try {
-      await createKey({
-        secret_id: effectiveSecretId,
-        label: label || null,
-        workers_count: workersCount,
-        is_primary: isPrimary,
-        is_fallback: isFallback,
-      });
+      await (typedKey !== null ? addTypedKey(typedKey) : addKey(effectiveSecretId));
       await onSaved();
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
     } finally {
       setSubmitting(false);
     }
@@ -66,31 +96,43 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
 
         {isLoading ? (
           <p style={{ color: '#6b7280', fontSize: 14 }}>Chargement des secrets…</p>
-        ) : transcriptionSecrets.length === 0 ? (
-          <div style={{
-            border: '1px solid #fde68a', background: '#fef3c7',
-            padding: 16, borderRadius: 4, fontSize: 14, marginBottom: 16,
-          }}>
-            <strong>Aucun secret de transcription.</strong> Saisissez d&apos;abord une clé dans
-            l&apos;onglet{' '}
-            <Link href="/my-stack/secrets" style={{ color: '#2563eb' }}>Secrets</Link>.
-          </div>
         ) : (
           <>
-            <label style={{ display: 'block', marginBottom: 12 }}>
-              <span style={{ display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 500 }}>Secret</span>
-              <select
-                value={effectiveSecretId}
-                onChange={(e) => setSecretId(e.target.value)}
-                style={{ width: '100%', padding: '6px 10px', fontSize: 14, border: '1px solid #d1d5db', borderRadius: 4 }}
-              >
-                {transcriptionSecrets.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label} ({SECRET_TYPE_LABELS[s.secret_type]})
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, marginBottom: 12 }}>
+              <label style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 500 }}>Clé</span>
+                <select
+                  value={typedKey !== null ? '' : effectiveSecretId}
+                  disabled={typedKey !== null}
+                  onChange={(e) => setSecretId(e.target.value)}
+                  style={{ width: '100%', height: 34, padding: '6px 10px', fontSize: 14, border: '1px solid #d1d5db', borderRadius: 4 }}
+                >
+                  {typedKey !== null && (
+                    <option value="">{hasSavedKeys ? 'Nouvelle clé' : 'Aucune clé enregistrée'}</option>
+                  )}
+                  {transcriptionSecrets.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label} ({SECRET_TYPE_LABELS[s.secret_type]})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {hasSavedKeys && (
+                <button
+                  type="button"
+                  aria-label={typedKey !== null ? 'Fermer la saisie' : 'Saisir une nouvelle clé'}
+                  title={typedKey !== null ? 'Fermer la saisie' : 'Saisir une nouvelle clé'}
+                  onClick={() => setNewKey(typedKey !== null ? null : EMPTY_KEY)}
+                  style={{ width: 34, height: 34, border: '1px solid #d1d5db', borderRadius: 4, background: 'white', cursor: 'pointer', fontSize: 18, lineHeight: 1 }}
+                >
+                  {typedKey !== null ? '×' : '+'}
+                </button>
+              )}
+            </div>
+
+            {typedKey !== null && (
+              <NewKeyForm newKey={typedKey} wallets={wallets ?? []} onChange={setNewKey} />
+            )}
 
             <label style={{ display: 'block', marginBottom: 12 }}>
               <span style={{ display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 500 }}>Libellé (optionnel)</span>
@@ -141,11 +183,11 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
           <button
             type="button"
             onClick={() => void handleSubmit()}
-            disabled={submitting || !effectiveSecretId}
+            disabled={submitting || !ready}
             style={{
               background: '#2563eb', color: 'white', padding: '6px 14px', borderRadius: 4, border: 'none',
               cursor: 'pointer', fontSize: 13,
-              opacity: submitting || !effectiveSecretId ? 0.5 : 1,
+              opacity: submitting || !ready ? 0.5 : 1,
             }}
           >
             {submitting ? 'Ajout…' : 'Ajouter'}

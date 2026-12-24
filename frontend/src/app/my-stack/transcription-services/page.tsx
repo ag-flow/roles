@@ -61,8 +61,7 @@ export default function TranscriptionServicesPage() {
           border: '1px solid #fde68a', background: '#fef3c7',
           padding: 16, borderRadius: 4, fontSize: 14,
         }}>
-          <strong>Aucune clé active.</strong> Les transcriptions utiliseront le pool partagé
-          (faster-whisper local) avec une queue commune à tous les utilisateurs.
+          <strong>Aucune clé active.</strong> Sans clé, les vidéos ne peuvent pas être transcrites.
         </div>
       ) : (
         <KeysList

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ApiError } from '@/lib/api/client';
+import { describeError } from '@/lib/api/client';
 import { createCredential } from '@/lib/api/credentials';
 import { createSecret, deleteSecret, SECRET_TYPE_LABELS } from '@/lib/api/secrets';
 import type { SecretType } from '@/lib/api/secrets';
@@ -20,15 +20,6 @@ const LABELS: Record<CredentialPlatform, string> = {
   instagram: 'Instagram',
   tiktok: 'TikTok',
 };
-
-function describeError(e: unknown): string {
-  if (!(e instanceof ApiError)) return String(e);
-  try {
-    return `Refusé : ${(JSON.parse(e.body) as { detail: string }).detail}`;
-  } catch {
-    return `Refusé (${e.status})`;
-  }
-}
 
 export function AddAccountModal({ platform, onClose, onSaved }: Props) {
   const [label, setLabel] = useState('');

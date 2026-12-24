@@ -16,6 +16,16 @@ export class ApiError extends Error {
   }
 }
 
+/** Message lisible d'un refus du backend. */
+export function describeError(e: unknown): string {
+  if (!(e instanceof ApiError)) return String(e);
+  try {
+    return `Refusé : ${(JSON.parse(e.body) as { detail: string }).detail}`;
+  } catch {
+    return `Refusé (${e.status})`;
+  }
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const resp = await fetch(`${API_BASE}${path}`, {
     ...init,
