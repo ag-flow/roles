@@ -18,7 +18,7 @@ export default function MyStackLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
   return (
-    <div style={{ maxWidth: 960, margin: '0 auto', padding: '1.5rem 1rem' }}>
+    <div style={{ maxWidth: 1200, margin: '0 auto', padding: '1.5rem 1rem' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
         <Link
           href="/"
@@ -42,8 +42,7 @@ export default function MyStackLayout({ children }: { children: ReactNode }) {
           borderBottom: '1px solid #e5e7eb',
           marginBottom: '1.5rem',
           gap: 0,
-          overflowX: 'auto',
-          overflowY: 'hidden',
+          flexWrap: 'wrap',
         }}
       >
         {TABS.map((tab) => {
