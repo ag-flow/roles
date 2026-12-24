@@ -276,7 +276,7 @@ async def test_channel_videos_are_announced_while_the_listing_goes_on(
 @pytest.mark.parametrize(
     ("platform", "entry", "creator"),
     [
-        ("youtube", {"uploader_id": "@jawed", "channel_id": "UC4", "uploader": "Jawed K"}, "@jawed"),
+        ("youtube", {"uploader_id": "@jawed", "channel_id": "UC4", "uploader": "Jaw"}, "@jawed"),
         # Les vidéos d'une chaîne ne la nomment qu'au titre de la liste.
         ("youtube", {"uploader_id": None, "playlist_uploader_id": "@jawed"}, "@jawed"),
         # Dans une playlist, l'auteur de la vidéo n'est pas celui de la liste.
@@ -294,7 +294,7 @@ async def test_search_names_the_creator(
     creator: str | None,
 ) -> None:
     fake_yt_dlp(f"print({json.dumps({'id': 'abc', **entry})!r})")
-    host = {"youtube": "youtube.com/watch", "tiktok": "tiktok.com/v", "instagram": "instagram.com/p/a"}
+    host = {"youtube": "youtube.com/v", "tiktok": "tiktok.com/v", "instagram": "instagram.com/p/a"}
 
     events = await _run(
         audio_dir, platform=platform, command="discover", url=f"https://www.{host[platform]}"
