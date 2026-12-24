@@ -8,18 +8,6 @@ from uuid import uuid4
 import pytest
 
 
-@pytest.fixture(autouse=True)
-def _disk_guard_open(monkeypatch: pytest.MonkeyPatch) -> None:
-    """La garde disque a ses propres tests (services/test_audio_sweeper.py) ;
-    laissée active, elle ferait dépendre ceux-ci du disque de la machine."""
-    from role_builder.services import scraper_orchestrator
-
-    async def fake_guard() -> None:
-        return None
-
-    monkeypatch.setattr(scraper_orchestrator, "check_disk_guard", fake_guard)
-
-
 @pytest.fixture()
 def calls() -> dict[str, list[Any]]:
     return {
@@ -196,26 +184,24 @@ async def test_failed_download_marks_the_video_with_its_reason(
     assert patched["update_item"] == [(job["source_id"], "v1", "failed", "vidéo privée")]
 
 
-async def test_unreachable_downloader_does_not_leave_the_video_pending(
+async def test_refused_request_marks_the_video_failed(
     patched: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Restée `pending_download`, elle ne serait ni reprise ni relançable."""
     from role_builder.services import scraper_orchestrator
     from role_builder.services.downloader_client import DownloaderError
 
-    async def broken(_payload: dict[str, Any]) -> Any:
-        raise DownloaderError("téléchargeur injoignable")
+    async def refused(_payload: dict[str, Any]) -> Any:
+        raise DownloaderError("demande refusée")
         yield
 
-    monkeypatch.setattr(scraper_orchestrator, "run_task", broken)
+    monkeypatch.setattr(scraper_orchestrator, "run_task", refused)
     job = _download_job()
 
     await scraper_orchestrator.ScraperOrchestrator(pool=object()).process_one_job(job)
 
-    assert patched["mark_failed"] == [(job["id"], "téléchargeur injoignable")]
-    assert patched["update_item"] == [
-        (job["source_id"], "v1", "failed", "téléchargeur injoignable")
-    ]
+    assert patched["mark_failed"] == [(job["id"], "demande refusée")]
+    assert patched["update_item"] == [(job["source_id"], "v1", "failed", "demande refusée")]
 
 
 def _download_job() -> dict[str, Any]:

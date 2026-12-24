@@ -252,3 +252,20 @@ async def test_download_targets_the_requested_video(fake_yt_dlp: Install, audio_
     args = log.read_text().splitlines()
     assert f"id='{events[-2]['item_id']}'" in args[args.index("--match-filters") + 1]
     assert "--playlist-items" not in args
+
+
+async def test_channel_videos_are_announced_while_the_listing_goes_on(
+    fake_yt_dlp: Install, audio_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tasks, "FOUND_EVERY_S", 0.05)
+    # Une description peut dépasser à elle seule la taille d'une lecture.
+    long = "é" * 90_000
+    first = json.dumps({"_type": "url", "id": "a", "url": "https://x/a", "description": long})
+    second = json.dumps({"_type": "url", "id": "b", "url": "https://x/b"})
+    fake_yt_dlp(f"print({first!r}, flush=True); time.sleep(1); print({second!r})")
+
+    events = await _run(audio_dir, command="discover")
+
+    found = [event for event in events if event["type"] == "found"]
+    assert [item["id"] for item in found[0]["items"]] == ["a"]
+    assert [item["id"] for item in events[-2]["items"]] == ["a", "b"]

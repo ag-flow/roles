@@ -10,6 +10,8 @@ Simultanéité : `settings.max_concurrent_scrapers`.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import time
 from typing import Any
 
 import asyncpg
@@ -22,10 +24,22 @@ from role_builder.db_helpers import source_items
 from role_builder.db_helpers import sources as sm
 from role_builder.services.audio_sweeper import check_disk_guard
 from role_builder.services.download_request import RequestError, build_request
-from role_builder.services.downloader_client import DownloaderError, run_task
-from role_builder.services.event_handlers import handle_scraper_event
+from role_builder.services.downloader_client import (
+    DownloaderError,
+    DownloaderUnreachableError,
+    DownloadInterruptedError,
+    run_task,
+)
+from role_builder.services.event_handlers import SearchCancelledError, handle_scraper_event
 
 log = structlog.get_logger(__name__)
+
+# Arrêt de la file après une panne : le temps d'un redémarrage, sans user en un
+# instant les essais de toutes les vidéos en attente.
+OUTAGE_PAUSE_S = 15.0
+_QUEUE_POLL_S = 2.0
+# Au-delà, la vidéo est elle-même suspecte de faire tomber le téléchargeur.
+_MAX_INTERRUPTIONS = 3
 
 
 class ScraperOrchestrator:
@@ -35,6 +49,8 @@ class ScraperOrchestrator:
         self._pool = pool
         self._worker_id = worker_id
         self._semaphore = asyncio.Semaphore(settings.max_concurrent_scrapers)
+        self._resume_at = 0.0
+        self._disk_refusal: str | None = None
 
     async def process_one_job(self, job: dict[str, Any]) -> None:
         """Run a single scraping job: build payload, stream events, mark lifecycle."""
@@ -42,18 +58,6 @@ class ScraperOrchestrator:
         source_id = job["source_id"]
 
         await sj.mark_job_processing(job_id, pool=self._pool)
-
-        # Garde disque (tâche 6) : déléguée à audio_sweeper.py, qui porte déjà
-        # les préoccupations disque de ce volume (balayage d'orphelins) —
-        # pas une responsabilité de cet orchestrateur.
-        guard = await check_disk_guard()
-        if guard is not None:
-            # Le nom d'event vient de la garde, pas d'ici : montage injoignable
-            # et pression disque réelle sont deux pannes à réponses
-            # différentes, et seul `event` est filtrable par une alerte.
-            err, log_fields, event_name = guard
-            await self._fail_job(job, job_id, err, event_name, **log_fields)
-            return
 
         source = await sm.get_source(source_id, pool=self._pool)
         if source is None:
@@ -77,13 +81,23 @@ class ScraperOrchestrator:
         reason: str | None = None
         try:
             request = await build_request(job, source, pool=self._pool)
-            async for event in run_task(request):
-                if event["type"] == "_exit":
-                    returncode = event["returncode"]
-                    continue
-                if event["type"] in ("error", "item_failed"):
-                    reason = event["error"]
-                await handle_scraper_event(event, job, pool=self._pool)
+            # Fermé dès la sortie : c'est ce départ qui arrête la tâche distante.
+            async with contextlib.aclosing(run_task(request)) as events:
+                async for event in events:
+                    if event["type"] == "_exit":
+                        returncode = event["returncode"]
+                        continue
+                    if event["type"] in ("error", "item_failed"):
+                        reason = event["error"]
+                    await handle_scraper_event(event, job, pool=self._pool)
+        except SearchCancelledError:
+            log.info("orchestrator.search_cancelled", job_id=str(job_id))
+            # Travail arrêté : le job y passe `cancelled`, et non en attente.
+            await sj.requeue_job(job_id, attempted=True, pool=self._pool)
+            return
+        except (DownloaderUnreachableError, DownloadInterruptedError) as exc:
+            await self._postpone_job(job, exc)
+            return
         except (DownloaderError, RequestError) as exc:
             await self._fail_job(job, job_id, str(exc), "orchestrator.download_error")
             return
@@ -128,6 +142,10 @@ class ScraperOrchestrator:
             if stop_event.is_set():
                 self._semaphore.release()
                 break
+            if pause := await self._pause_needed():
+                self._semaphore.release()
+                await _wait(stop_event, pause)
+                continue
             try:
                 job = await sj.claim_next_pending_job(self._worker_id, pool=self._pool)
             except Exception:  # noqa: BLE001 — la boucle doit survivre à une erreur DB
@@ -136,12 +154,8 @@ class ScraperOrchestrator:
                 job = None
             if job is None:
                 self._semaphore.release()
-                try:
-                    await asyncio.wait_for(stop_event.wait(), timeout=2.0)
-                except TimeoutError:
-                    continue
-                else:
-                    break
+                await _wait(stop_event, _QUEUE_POLL_S)
+                continue
             task = asyncio.create_task(self._process_and_release(job))
             in_flight.add(task)
             task.add_done_callback(in_flight.discard)
@@ -163,6 +177,38 @@ class ScraperOrchestrator:
             self._semaphore.release()
 
     # --- internals -------------------------------------------------------
+
+    async def _pause_needed(self) -> float:
+        """Secondes à attendre avant de prendre une vidéo : panne récente ou disque inutilisable.
+
+        Vérifié avant de prendre une vidéo : prise puis refusée, elle échouerait
+        pour une cause qui n'est pas la sienne.
+        """
+        guard = await check_disk_guard()
+        refusal = guard[2] if guard else None
+        # Une ligne par changement : la garde est relue à chaque passage.
+        if refusal != self._disk_refusal:
+            if guard is not None:
+                reason, log_fields, event_name = guard
+                log.error(event_name, reason=reason, **log_fields)
+            else:
+                log.info("orchestrator.disk_available")
+            self._disk_refusal = refusal
+        if guard is not None:
+            return OUTAGE_PAUSE_S
+        # En dernier : une panne survenue pendant la lecture du disque compte aussi.
+        return max(0.0, self._resume_at - time.monotonic())
+
+    async def _postpone_job(self, job: dict[str, Any], exc: DownloaderError) -> None:
+        """Remet la tâche en attente après une panne du téléchargeur."""
+        self._resume_at = time.monotonic() + OUTAGE_PAUSE_S
+        attempted = isinstance(exc, DownloadInterruptedError)
+        # `attempts` a été lu avant que la prise du job ne le relève.
+        if attempted and job["attempts"] + 1 >= _MAX_INTERRUPTIONS:
+            await self._fail_job(job, job["id"], str(exc), "orchestrator.download_error")
+            return
+        log.warning("orchestrator.postponed", job_id=str(job["id"]), reason=str(exc))
+        await sj.requeue_job(job["id"], attempted=attempted, pool=self._pool)
 
     async def _fail_job(
         self,
@@ -232,3 +278,9 @@ class ScraperOrchestrator:
                 )
         except Exception:  # noqa: BLE001 — best-effort, ne doit pas masquer l'échec initial
             log.exception("orchestrator.propagate_failure_error", source_item_id=str(item_id))
+
+
+async def _wait(stop_event: asyncio.Event, seconds: float) -> None:
+    """Attend, en s'interrompant à l'arrêt du service."""
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(stop_event.wait(), timeout=seconds)

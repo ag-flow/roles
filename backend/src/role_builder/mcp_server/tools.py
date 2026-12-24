@@ -67,7 +67,8 @@ async def get_result(
     """Lit un travail ou une vidéo.
 
     Pour un travail : son `status`, le compte de ses vidéos et leur liste, par pages de 100
-    (`next_offset` à redonner dans `offset`, null à la fin). Pour une vidéo : son `status` et,
+    (`next_offset` à redonner dans `offset`, null à la fin) ; tant que `searching` est vrai, cette
+    liste s'allonge encore. Pour une vidéo : son `status` et,
     une fois `succeeded`, son texte dans `result.segments`, lisible jusqu'à `expires_at`.
     """
     caller = _caller(ctx)

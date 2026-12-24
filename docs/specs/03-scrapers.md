@@ -62,6 +62,7 @@ Réponse `200`, `application/x-ndjson`, un événement par ligne :
 ```json
 {"type": "started", "task_id": "..."}
 {"type": "progress", "item_id": "...", "phase": "running"}
+{"type": "found", "items": [{"id": "...", "url": "..."}]}
 {"type": "discovered", "total": 2, "items": [{"id": "...", "url": "...", "title": "...", "duration_s": 812, "published_at": "...", "thumbnail_url": "..."}]}
 {"type": "item_done", "item_id": "...", "audio_path": "...", "metadata": {"size_bytes": 14523412, "format": "mp3"}}
 {"type": "item_failed", "item_id": "...", "error": "cette vidéo n'a pas de son"}
@@ -71,6 +72,8 @@ Réponse `200`, `application/x-ndjson`, un événement par ligne :
 
 - `progress` est un signe de vie, toutes les 20 s. Au bout de 60 s de silence, le backend tient la
   tâche pour morte.
+- `found` annonce des vidéos pendant la recherche, par lots, toutes les 2 s au plus. Ce n'est qu'un
+  aperçu : `discovered` les redonne toutes et clôt seul la recherche.
 - `_exit` est **toujours** le dernier événement : `0` réussi, `2` tâche échouée, `3` vidéo échouée.
   Un flux qui s'arrête sans lui est une tâche interrompue.
 - Le fichier final, `{AUDIO_VOLUME_DIR}/{prefix}{item_id}.mp3`, apparaît par renommage : jamais de
@@ -90,6 +93,11 @@ Réponse `200`, `application/x-ndjson`, un événement par ligne :
 - `services/download_request.py` construit la demande. L'adresse de chaque vidéo est conservée à la
   découverte (`source_items.url`, migration 0018).
 - `services/downloader_client.py` lit le flux.
+- Une panne n'est pas un échec. Téléchargeur injoignable : la tâche retourne en attente et l'essai ne
+  compte pas. Tâche interrompue en route : elle retourne en attente, et échoue à la troisième
+  interruption. Dans les deux cas la file s'arrête 15 s. Disque plein ou volume absent : rien n'est
+  pris tant que cela dure (`orchestrator.disk_space_low` ou
+  `orchestrator.disk_guard_unavailable` dans les journaux).
 - Un échec porte sa raison : sur la vidéo (`source_items.error`), ou dans `error` de
   `roles__request_status` si c'est la découverte qui échoue.
 

@@ -49,6 +49,7 @@ def listing_args(name: str) -> list[str]:
     # n'apparaît que dans l'onglet Reels, et manque donc ici.
     return [
         *("--config-ignore", "--no-input", "--cache-file", ":memory:"),
+        *("--option", "output.jsonl=true"),
         *("--dump-json", "--", f"https://www.instagram.com/{name}/posts/"),
     ]
 
@@ -56,7 +57,7 @@ def listing_args(name: str) -> list[str]:
 def parse_videos(stdout: str) -> list[dict[str, Any]]:
     """Vidéos trouvées ; les photos sont écartées."""
     try:
-        messages = json.loads(stdout)
+        messages = [json.loads(line) for line in stdout.splitlines()]
     except json.JSONDecodeError as exc:
         raise ListingError("la liste du compte Instagram est illisible") from exc
     videos: dict[str, dict[str, Any]] = {}

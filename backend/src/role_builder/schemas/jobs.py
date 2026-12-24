@@ -71,6 +71,8 @@ class Job(BaseModel):
     # Titre de la vidéo quand le lien n'en désigne qu'une.
     title: str | None
     status: JobStatus
+    # Vrai tant que la recherche des vidéos dure : leur liste s'allonge encore.
+    searching: bool
     error: str | None
     counts: JobCounts
     # Rythme de téléchargement ; sans effet sur un lien d'une seule vidéo.

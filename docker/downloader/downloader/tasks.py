@@ -20,16 +20,29 @@ import structlog
 from downloader import instagram_account
 from downloader.models import TaskRequest
 from downloader.platforms import PLATFORMS
-from downloader.runner import CookiesError, Result, cookies_args, run_gallery_dl, run_yt_dlp
+from downloader.runner import (
+    CookiesError,
+    OnLine,
+    Result,
+    cookies_args,
+    run_gallery_dl,
+    run_yt_dlp,
+)
 
 log = structlog.get_logger(__name__)
 
 Event = dict[str, Any]
+Tool = Callable[[list[str], OnLine | None], Awaitable[Result]]
+# Vidéos lues dans un morceau de la réponse de l'outil.
+Parse = Callable[[str], list[Event]]
 
 # Rythme des signes de vie : l'appelant distingue ainsi un long téléchargement
 # d'un service muet, et son départ est remarqué à la prochaine écriture.
 HEARTBEAT_S = 20.0
 TIMEOUT_S = 3600.0
+# Les vidéos trouvées partent par lots : une par une, une grosse chaîne coûterait
+# à l'appelant une écriture en base par vidéo.
+FOUND_EVERY_S = 2.0
 
 _OK, _FAILED, _ITEM_FAILED = 0, 2, 3
 # Son attendu par les services de transcription : mono, 16 kHz, léger à envoyer.
@@ -57,35 +70,64 @@ async def run(request: TaskRequest, *, audio_dir: Path) -> AsyncIterator[Event]:
     yield {"type": "_exit", "returncode": returncode}
 
 
-def _yt_dlp(request: TaskRequest, args: list[str]) -> AsyncIterator[Event | Result]:
+def _yt_dlp(
+    request: TaskRequest, args: list[str], parse: Parse | None = None
+) -> AsyncIterator[Event | Result]:
     extractors = ["--ies", PLATFORMS[request.platform].extractors]
     # `--` : une adresse ne doit jamais être lue comme une option.
-    return _supervise(request, run_yt_dlp, [*extractors, *args, "--", request.url])
+    return _supervise(request, run_yt_dlp, [*extractors, *args, "--", request.url], parse)
 
 
 async def _supervise(
-    request: TaskRequest, tool: Callable[[list[str]], Awaitable[Result]], args: list[str]
+    request: TaskRequest, tool: Tool, args: list[str], parse: Parse | None = None
 ) -> AsyncIterator[Event | Result]:
-    """Rend des signes de vie pendant que l'outil travaille, puis son résultat."""
+    """Rend des signes de vie pendant que l'outil travaille, puis son résultat.
+
+    Avec `parse`, les vidéos trouvées sont annoncées en chemin. Ce n'est qu'un
+    aperçu : le résultat les porte toutes.
+    """
     cookies = request.cookies_b64.get_secret_value() if request.cookies_b64 else None
     deadline = time.monotonic() + TIMEOUT_S
+    lines: list[str] = []
+    pause = min(FOUND_EVERY_S, HEARTBEAT_S) if parse else HEARTBEAT_S
+    last_sign = time.monotonic()
     try:
         with cookies_args(cookies) as cookie_options:
-            process = asyncio.ensure_future(tool([*cookie_options, *args]))
+            process = asyncio.ensure_future(
+                tool([*cookie_options, *args], lines.append if parse else None)
+            )
             try:
                 while not process.done():
                     if time.monotonic() > deadline:
                         yield Result(returncode=1, stdout="", reason="délai dépassé")
                         return
-                    await asyncio.wait({process}, timeout=HEARTBEAT_S)
-                    if not process.done():
+                    await asyncio.wait({process}, timeout=pause)
+                    if process.done():
+                        break
+                    if parse and (found := _preview(parse, lines)):
+                        yield {"type": "found", "items": found}
+                    elif time.monotonic() - last_sign >= HEARTBEAT_S:
                         yield {"type": "progress", "item_id": request.item_id, "phase": "running"}
+                    else:
+                        continue
+                    last_sign = time.monotonic()
                 yield process.result()
             finally:
                 process.cancel()
                 await asyncio.gather(process, return_exceptions=True)
     except CookiesError as exc:
         yield Result(returncode=1, stdout="", reason=str(exc))
+
+
+def _preview(parse: Parse, lines: list[str]) -> list[Event]:
+    """Vidéos des lignes reçues depuis le dernier passage."""
+    received = "\n".join(lines)
+    lines.clear()
+    try:
+        return parse(received)
+    except instagram_account.ListingError:
+        # L'erreur est aussi dans le résultat final, qui la rapportera.
+        return []
 
 
 async def _discover(request: TaskRequest) -> AsyncIterator[Event]:
@@ -99,8 +141,10 @@ async def _discover(request: TaskRequest) -> AsyncIterator[Event]:
         # cette option, coller son lien prendrait toute la playlist.
         "--no-playlist",
         "--dump-json",
+        # Écrit chaque vidéo dès qu'elle est lue, sans attendre la fin de la liste.
+        "--lazy-playlist",
     ]
-    async for step in _yt_dlp(request, args):
+    async for step in _yt_dlp(request, args, _parse_items):
         if not isinstance(step, Result):
             yield step
         elif step.returncode != 0:
@@ -114,16 +158,20 @@ async def _discover_instagram_account(request: TaskRequest, name: str) -> AsyncI
         yield {"type": "error", "error": instagram_account.LOGIN_REQUIRED}
         return
     args = instagram_account.listing_args(name)
-    async for step in _supervise(request, run_gallery_dl, args):
+    async for step in _supervise(
+        request, run_gallery_dl, args, instagram_account.parse_videos
+    ):
         if not isinstance(step, Result):
             yield step
-        elif step.returncode != 0:
-            yield {"type": "error", "error": step.reason}
-        else:
-            try:
-                yield _discovered(instagram_account.parse_videos(step.stdout))
-            except instagram_account.ListingError as exc:
-                yield {"type": "error", "error": str(exc)}
+            continue
+        try:
+            # Avant le code de sortie : l'erreur écrite dans la liste est plus parlante.
+            videos = instagram_account.parse_videos(step.stdout)
+        except instagram_account.ListingError as exc:
+            yield {"type": "error", "error": str(exc)}
+            continue
+        # Interrompu sans avoir rien pu écrire, l'outil laisse une liste tronquée.
+        yield {"type": "error", "error": step.reason} if step.reason else _discovered(videos)
 
 
 def _discovered(items: list[Event]) -> Event:

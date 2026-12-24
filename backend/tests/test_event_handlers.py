@@ -145,7 +145,7 @@ async def test_handle_discovered_calls_on_discovery_complete_when_request_exists
     from role_builder.db_helpers import acquisition_requests as ar
     from role_builder.services import event_handlers
 
-    request_row = {"request_key": "yt-x-2026-07-05", "mode": "auto", "source_id": job["source_id"]}
+    request_row = {"request_key": "yt-x-2026-07-05", "mode": "auto", "status": "discovering", "source_id": job["source_id"]}
 
     async def fake_get_by_source_id(source_id: Any, *, pool: Any) -> dict[str, Any]:
         assert source_id == job["source_id"]

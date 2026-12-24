@@ -14,7 +14,9 @@ Forme exacte des échanges : `docs/contracts/roles-mcp.openapi.json`.
 3. Suivre `GET /api/jobs/{id}` jusqu'à un `status` autre que `in_progress`.
 4. Lire chaque transcript : `GET /api/results/{id de la vidéo}`.
 5. Après un échec, `POST /api/jobs/{id}/retry` relance le lien refusé, ou les seules vidéos en échec.
-6. `POST /api/jobs/{id}/cancel` arrête un travail en cours. Les textes déjà obtenus restent lisibles.
+6. Pendant la recherche des vidéos d'une chaîne, `searching` vaut `true` et la liste s'allonge : attendre
+   `false` avant de la tenir pour complète.
+7. `POST /api/jobs/{id}/cancel` arrête un travail en cours. Les textes déjà obtenus restent lisibles.
 
 La transcription est payée par la clé AssemblyAI enregistrée dans « Ma stack › Services de
 transcription ». Sans clé utilisable (absente, refusée, sans crédit ou au plafond mensuel), une

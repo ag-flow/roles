@@ -52,6 +52,14 @@ _SELECT_NEXT_SQL = """
     LIMIT 1
 """
 
+# L'arrêt d'un travail ne touche pas un job déjà commencé : remis en attente tel
+# quel, il téléchargerait une vidéo dont plus personne ne veut.
+_STATUS_AFTER_OUTAGE = """
+    CASE WHEN EXISTS (SELECT 1 FROM acquisition_requests r
+                       WHERE r.source_id = j.source_id AND r.status = 'cancelled')
+         THEN 'cancelled' ELSE 'pending' END
+"""
+
 _CLAIM_UPDATE_SQL = """
     UPDATE scraping_jobs
     SET status = 'claimed',
@@ -167,6 +175,28 @@ async def get_active_job_for_item(
     return row is not None
 
 
+async def requeue_job(job_id: UUID, *, attempted: bool, pool: asyncpg.Pool) -> None:
+    """Remet en attente un job qu'une panne a empêché d'aboutir.
+
+    `attempted` : la tâche avait commencé. Sinon l'essai ne compte pas, ni dans
+    le nombre d'essais ni dans le rythme de la chaîne : rien n'a été demandé à
+    la plateforme.
+    """
+    async with pool.acquire() as conn:
+        await conn.execute(
+            f"""
+            UPDATE scraping_jobs j
+            SET status = {_STATUS_AFTER_OUTAGE},
+                attempts = CASE WHEN $2 THEN attempts ELSE attempts - 1 END,
+                claimed_at = CASE WHEN $2 THEN claimed_at END,
+                started_at = NULL, updated_at = now()
+            WHERE j.id = $1
+            """,
+            job_id,
+            attempted,
+        )
+
+
 async def cancel_pending_claimed(source_id: UUID, *, pool: asyncpg.Pool) -> int:
     """Annule (status='cancelled') les jobs pending/claimed d'une source.
 
@@ -202,9 +232,12 @@ async def requeue_stale_jobs(*, pool: asyncpg.Pool) -> int:
     jamais (claim_next_pending_job ne prend que `pending`), et l'item associé
     n'est plus retraitable via select_items (job « en vol »).
     """
-    query = """
-        UPDATE scraping_jobs
-        SET status = 'pending', updated_at = now()
+    query = f"""
+        UPDATE scraping_jobs j
+        SET status = {_STATUS_AFTER_OUTAGE}, updated_at = now(),
+            -- La prise suivante recomptera l'essai : un redémarrage du backend
+            -- n'est pas un échec de la vidéo.
+            attempts = GREATEST(attempts - 1, 0)
         WHERE status IN ('claimed', 'processing')
     """
     async with pool.acquire() as conn:

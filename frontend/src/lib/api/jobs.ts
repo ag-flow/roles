@@ -11,6 +11,8 @@ export interface Job extends RateLimit {
   platform: string;
   title: string | null;
   status: JobStatus;
+  /** La recherche des vidéos dure encore : leur liste s'allonge. */
+  searching: boolean;
   error: string | null;
   counts: { total: number; audio_ready: number; succeeded: number; failed: number };
   created_at: string;

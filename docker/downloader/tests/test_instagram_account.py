@@ -154,6 +154,35 @@ async def test_interrupted_listing_is_a_failure_not_a_shorter_channel(
     assert events[-1]["returncode"] == 2
 
 
+async def test_videos_are_announced_while_the_listing_goes_on(
+    instagram: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tasks, "FOUND_EVERY_S", 0.05)
+    instagram(
+        [_media("AAAAAAAAAAA", video=True), _media("BBBBBBBBBBB", video=False)],
+        "__import__('time').sleep(1)",
+    )
+
+    events = await _discover(tmp_path)
+
+    found = [event for event in events if event["type"] == "found"]
+    assert [item["id"] for event in found for item in event["items"]] == ["AAAAAAAAAAA"]
+    # La liste entière clôt la recherche : les annonces n'en dispensent pas.
+    assert [item["id"] for item in events[-2]["items"]] == ["AAAAAAAAAAA"]
+
+
+async def test_killed_listing_is_a_failure_not_a_shorter_channel(
+    instagram: Callable[..., Path], tmp_path: Path
+) -> None:
+    """Tué, gallery-dl n'écrit aucune erreur : seul son code de sortie le dit."""
+    instagram([_media("AAAAAAAAAAA", video=True)], "__import__('os')._exit(137)")
+
+    events = await _discover(tmp_path)
+
+    assert events[-2]["type"] == "error"
+    assert events[-1]["returncode"] == 2
+
+
 async def test_account_without_video_is_a_failure(
     instagram: Callable[..., Path], tmp_path: Path
 ) -> None:

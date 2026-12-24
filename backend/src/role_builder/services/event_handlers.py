@@ -20,6 +20,10 @@ from role_builder.services.acquisition import auto_select
 log = structlog.get_logger(__name__)
 
 
+class SearchCancelledError(Exception):
+    """Le travail a été arrêté pendant la recherche de ses vidéos."""
+
+
 def _normalize_item(item: dict[str, Any]) -> dict[str, Any]:
     """Convertit `published_at` (ISO 8601 émis par le scraper) en datetime.
 
@@ -69,6 +73,23 @@ async def handle_scraper_event(
         )
         return
 
+    if etype in ("found", "discovered"):
+        # Un travail arrêté est annoncé comme fini : sa liste ne doit plus changer.
+        request = await ar.get_by_source_id(job["source_id"], pool=pool)
+        if request is not None and request["status"] == "cancelled":
+            raise SearchCancelledError
+
+    if etype == "found":
+        # Montrées en attendant la fin ; `discovered` les redonne toutes et
+        # décide seul de la suite.
+        await si.insert_source_items_bulk(
+            [_normalize_item(item) for item in event["items"]],
+            source_id=job["source_id"],
+            tenant_id=job["tenant_id"],
+            pool=pool,
+        )
+        return
+
     if etype == "discovered":
         items = [_normalize_item(item) for item in (event.get("items") or [])]
         total = event.get("total", len(items))
@@ -95,7 +116,6 @@ async def handle_scraper_event(
         # existant : si cette source a une acquisition_request (V2), on
         # applique sa sélection auto ou on la marque 'discovered'. Sources
         # V1 (pas de requête) : comportement inchangé, rien de plus.
-        request = await ar.get_by_source_id(job["source_id"], pool=pool)
         if request is not None:
             await auto_select.on_discovery_complete(
                 request,

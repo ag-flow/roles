@@ -10,7 +10,7 @@ import re
 import signal
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass
 from importlib.metadata import version
@@ -19,6 +19,10 @@ _COMMON_ARGS = ("--ignore-config", "--no-warnings", "--no-progress", "--socket-t
 _COOKIES_HEADER = b"# Netscape HTTP Cookie File"
 _NO_SOUND = "unable to obtain file audio codec"
 _MAX_REASON = 300
+_READ_BYTES = 65536
+
+# Reçoit chaque ligne de la réponse dès qu'elle est écrite.
+OnLine = Callable[[str], None]
 
 
 @dataclass(frozen=True)
@@ -94,19 +98,22 @@ def _reason(returncode: int, stderr: str) -> str:
     return reason.removeprefix("ERROR:").strip()[:_MAX_REASON]
 
 
-async def run_yt_dlp(args: list[str]) -> Result:
+async def run_yt_dlp(args: list[str], on_line: OnLine | None = None) -> Result:
     """Exécute yt-dlp jusqu'au bout. Annulée, la coroutine tue le processus."""
-    returncode, stdout, stderr = await _execute([*current().command, *_COMMON_ARGS, *args])
+    returncode, stdout, stderr = await _execute(
+        [*current().command, *_COMMON_ARGS, *args], on_line
+    )
     return Result(returncode=returncode, stdout=stdout, reason=_reason(returncode, stderr))
 
 
-async def run_gallery_dl(args: list[str]) -> Result:
+async def run_gallery_dl(args: list[str], on_line: OnLine | None = None) -> Result:
     """Exécute gallery-dl, qui écrit ses erreurs dans sa réponse et non à part."""
-    returncode, stdout, stderr = await _execute([*_gallery_dl(), *args])
-    if stdout.strip():
+    returncode, stdout, stderr = await _execute([*_gallery_dl(), *args], on_line)
+    if returncode == 0 and stdout.strip():
         return Result(returncode=0, stdout=stdout, reason="")
     reason = stderr.strip().splitlines()[-1][:_MAX_REASON] if stderr.strip() else "aucune réponse"
-    return Result(returncode=returncode or 1, stdout="", reason=f"gallery-dl a échoué : {reason}")
+    reason = f"gallery-dl a échoué : {reason}"
+    return Result(returncode=returncode or 1, stdout=stdout, reason=reason)
 
 
 def _gallery_dl() -> list[str]:
@@ -118,7 +125,7 @@ def _gallery_dl() -> list[str]:
     return [python, "-m", "gallery_dl"]
 
 
-async def _execute(command: list[str]) -> tuple[int, str, str]:
+async def _execute(command: list[str], on_line: OnLine | None) -> tuple[int, str, str]:
     # Son moteur JavaScript est installé à côté de lui, et doit passer avant
     # celui d'une autre version.
     path = os.pathsep.join([os.path.dirname(command[0]), os.environ.get("PATH", os.defpath)])
@@ -131,7 +138,10 @@ async def _execute(command: list[str]) -> tuple[int, str, str]:
         start_new_session=True,
     )
     try:
-        stdout, stderr = await process.communicate()
+        stdout, stderr = await asyncio.gather(
+            _read_lines(process.stdout, on_line), process.stderr.read()
+        )
+        await process.wait()
     finally:
         if process.returncode is None:
             with contextlib.suppress(ProcessLookupError):
@@ -142,3 +152,18 @@ async def _execute(command: list[str]) -> tuple[int, str, str]:
         stdout.decode("utf-8", errors="replace"),
         stderr.decode("utf-8", errors="replace"),
     )
+
+
+async def _read_lines(stream: asyncio.StreamReader, on_line: OnLine | None) -> bytes:
+    """Lit tout, en signalant chaque ligne complète."""
+    # Par blocs et non par `readline`, qui échoue au-delà de 64 Ko : la fiche
+    # d'une seule vidéo les dépasse.
+    received = bytearray()
+    line_start = 0
+    while chunk := await stream.read(_READ_BYTES):
+        search_from = len(received)
+        received += chunk
+        while on_line and (line_end := received.find(b"\n", search_from)) >= 0:
+            on_line(received[line_start:line_end].decode("utf-8", errors="replace"))
+            line_start = search_from = line_end + 1
+    return bytes(received)

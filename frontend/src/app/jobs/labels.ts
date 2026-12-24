@@ -25,6 +25,7 @@ const STEP_LABELS: Record<VideoStep, string> = {
 
 export function describeFailure(error: string | null): string {
   if (error === 'CANCELLED') return 'Annulé';
+  if (error === 'SEARCH_FAILED') return 'Recherche interrompue';
   return error ?? 'Raison inconnue';
 }
 
@@ -54,6 +55,7 @@ export function summarize(job: Job): string {
   if (job.status === 'failed') return describeFailure(job.error);
   const { total, audio_ready, succeeded, failed } = job.counts;
   if (total === 0) return job.status === 'in_progress' ? 'Recherche des vidéos…' : 'Aucune vidéo';
+  if (job.searching) return `${plural(total, 'vidéo trouvée', 'vidéos trouvées')}, recherche en cours…`;
   return [
     plural(total, 'vidéo', 'vidéos'),
     audio_ready > 0 && plural(audio_ready, 'audio récupéré', 'audios récupérés'),

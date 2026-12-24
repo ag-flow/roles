@@ -9,7 +9,12 @@ import httpx
 import pytest
 
 from role_builder.services import downloader_client
-from role_builder.services.downloader_client import DownloaderError, run_task
+from role_builder.services.downloader_client import (
+    DownloaderError,
+    DownloaderUnreachableError,
+    DownloadInterruptedError,
+    run_task,
+)
 
 
 def _serve(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
@@ -45,7 +50,7 @@ async def test_unreachable_service_is_named(monkeypatch: pytest.MonkeyPatch) -> 
 
     _serve(monkeypatch, handler)
 
-    with pytest.raises(DownloaderError, match="injoignable"):
+    with pytest.raises(DownloaderUnreachableError, match="injoignable"):
         [e async for e in run_task({})]
 
 
@@ -53,5 +58,14 @@ async def test_stream_cut_before_its_end_is_an_error(monkeypatch: pytest.MonkeyP
     """Sans `_exit`, la tâche n'est pas finie : la croire réussie perdrait la vidéo."""
     _serve(monkeypatch, lambda _r: httpx.Response(200, text='{"type": "started"}\n'))
 
-    with pytest.raises(DownloaderError, match="interrompu"):
+    with pytest.raises(DownloadInterruptedError, match="interrompu"):
+        [e async for e in run_task({})]
+
+
+async def test_service_in_error_is_an_interruption_and_not_a_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch, lambda _r: httpx.Response(503))
+
+    with pytest.raises(DownloadInterruptedError, match="503"):
         [e async for e in run_task({})]

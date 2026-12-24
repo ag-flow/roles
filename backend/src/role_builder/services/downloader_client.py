@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import httpx
@@ -22,11 +22,19 @@ class DownloaderError(Exception):
     """Le téléchargeur n'a pas pu mener la tâche à son terme."""
 
 
+class DownloaderUnreachableError(DownloaderError):
+    """Le téléchargeur ne répond pas : la tâche n'a pas commencé."""
+
+
+class DownloadInterruptedError(DownloaderError):
+    """Le téléchargeur a lâché la tâche en route, sans en donner le résultat."""
+
+
 def _transport() -> httpx.AsyncBaseTransport:
     return httpx.AsyncHTTPTransport(retries=_CONNECT_RETRIES)
 
 
-async def run_task(payload: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
+async def run_task(payload: dict[str, Any]) -> AsyncGenerator[dict[str, Any]]:
     """Soumet une tâche et rend ses événements, `_exit` en dernier."""
     timeout = httpx.Timeout(10.0, read=_READ_TIMEOUT_S)
     try:
@@ -38,21 +46,23 @@ async def run_task(payload: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
         ):
             if response.status_code != httpx.codes.OK:
                 await response.aread()
-                raise DownloaderError(_refusal(response))
+                raise _refusal(response)
             async for line in response.aiter_lines():
                 event = json.loads(line)
                 yield event
                 if event["type"] == "_exit":
                     return
     except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
-        raise DownloaderError("téléchargeur injoignable") from exc
+        raise DownloaderUnreachableError("téléchargeur injoignable") from exc
     except httpx.TransportError as exc:
-        raise DownloaderError(f"téléchargement interrompu ({type(exc).__name__})") from exc
-    raise DownloaderError("téléchargement interrompu avant la fin")
+        raise DownloadInterruptedError(f"téléchargement interrompu ({type(exc).__name__})") from exc
+    raise DownloadInterruptedError("téléchargement interrompu avant la fin")
 
 
-def _refusal(response: httpx.Response) -> str:
+def _refusal(response: httpx.Response) -> DownloaderError:
     if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
         reasons = [error["msg"] for error in response.json()["detail"]]
-        return f"demande refusée par le téléchargeur : {' ; '.join(reasons)}"
-    return f"téléchargeur en erreur (HTTP {response.status_code})"
+        return DownloaderError(f"demande refusée par le téléchargeur : {' ; '.join(reasons)}")
+    message = f"téléchargeur en erreur (HTTP {response.status_code})"
+    # Une panne du service peut passer ; un refus se répéterait à l'identique.
+    return DownloadInterruptedError(message) if response.is_server_error else DownloaderError(message)

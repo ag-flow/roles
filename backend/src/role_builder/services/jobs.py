@@ -1,4 +1,4 @@
-"""Travaux d'une personne : soumission d'un lien, suivi, relance et arrêt, pour l'écran et l'API REST."""
+"""Travaux d'une personne : soumission d'un lien, suivi, relance et arrêt."""
 
 from __future__ import annotations
 
@@ -28,10 +28,9 @@ from role_builder.schemas.jobs import (
 )
 from role_builder.services.acquisition.admin import cancel_request
 from role_builder.services.acquisition.errors import AcquisitionError
+from role_builder.services.acquisition.result import ABANDONED, CANCELLED
 from role_builder.services.acquisition.status_shape import derive_display_status
 from role_builder.services.acquisition.submission import submit_acquisition
-
-CANCELLED = "CANCELLED"
 
 _STEPS: dict[str, VideoStep] = {
     "downloading": "downloading",
@@ -104,9 +103,9 @@ async def list_jobs(*, user_id: UUID, limit: int, pool: asyncpg.Pool) -> list[Jo
 async def get_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> JobDetail:
     row = await _require_job(job_id, user_id=user_id, pool=pool)
     videos = await db_list_videos(row["source_id"], pool=pool)
-    cancelled = row["status"] == "cancelled"
+    abandoned = ABANDONED.get(row["status"])
     return JobDetail(
-        **_job(row).model_dump(), videos=[_video(v, cancelled=cancelled) for v in videos]
+        **_job(row).model_dump(), videos=[_video(v, abandoned=abandoned) for v in videos]
     )
 
 
@@ -123,8 +122,10 @@ def _job(row: dict[str, Any]) -> Job:
         id=row["id"],
         url=row["url"],
         platform=row["platform"],
-        title=row["only_title"],
+        # La première vidéo trouvée d'une chaîne ne lui donne pas son titre.
+        title=row["only_title"] if row["search_completed"] else None,
         status=status,
+        searching=row["status"] == "discovering",
         error=error,
         counts=JobCounts(
             total=row["total"],
@@ -156,13 +157,13 @@ def _status(row: dict[str, Any]) -> tuple[JobStatus, str | None]:
     return "in_progress", None
 
 
-def _video(row: dict[str, Any], *, cancelled: bool) -> JobVideo:
+def _video(row: dict[str, Any], *, abandoned: str | None) -> JobVideo:
     common = {key: row[key] for key in ("id", "url", "title", "duration_s")}
     if row["status"] == "transcribed":
         return JobVideo(**common, status="succeeded", step=None, error=None)
     if row["status"] == "failed":
         return JobVideo(**common, status="failed", step=None, error=row["error"])
-    if cancelled:
-        return JobVideo(**common, status="failed", step=None, error=CANCELLED)
+    if abandoned:
+        return JobVideo(**common, status="failed", step=None, error=abandoned)
     step = "downloading" if row["downloading"] else _STEPS.get(row["status"], "waiting")
     return JobVideo(**common, status="in_progress", step=step, error=None)

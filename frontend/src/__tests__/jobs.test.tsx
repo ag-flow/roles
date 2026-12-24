@@ -8,7 +8,7 @@ const COUNTS = { total: 1, audio_ready: 0, succeeded: 0, failed: 0 };
 const JOB: Job = {
   id: 'j1', url: 'https://www.youtube.com/@chaine', platform: 'youtube', title: null,
   status: 'in_progress', error: null, counts: COUNTS, created_at: '2026-12-24T10:00:00Z',
-  rate_limit_jobs: 1, rate_limit_period_s: 300,
+  rate_limit_jobs: 1, rate_limit_period_s: 300, searching: false,
 };
 const VIDEO = {
   id: 'v1', url: 'https://youtu.be/v1', title: 'Première', duration_s: 60,
@@ -183,6 +183,24 @@ describe('Travaux', () => {
     await screen.findByRole('link', { name: 'Ouvrir le lien' });
 
     expect(screen.queryByLabelText('Limiter le rythme')).not.toBeInTheDocument();
+  });
+
+  it('montre les vidéos déjà trouvées pendant la recherche', async () => {
+    jobs = [{ ...JOB, searching: true, counts: { ...COUNTS, total: 24 } }];
+    videos = [{ ...VIDEO, step: 'waiting' }];
+    open();
+
+    expect(await screen.findByText(/24 vidéos trouvées, recherche en cours/)).toBeInTheDocument();
+    expect(await screen.findByText('Première')).toBeInTheDocument();
+    expect(screen.getByText('En attente de téléchargement')).toBeInTheDocument();
+  });
+
+  it('dit que la recherche interrompue a laissé ses vidéos de côté', async () => {
+    jobs = [{ ...JOB, status: 'failed', error: 'Instagram refuse' }];
+    videos = [{ ...VIDEO, status: 'failed', step: null, error: 'SEARCH_FAILED' }];
+    open();
+
+    expect(await screen.findByText('Recherche interrompue')).toBeInTheDocument();
   });
 
   it('arrête un travail après confirmation', async () => {

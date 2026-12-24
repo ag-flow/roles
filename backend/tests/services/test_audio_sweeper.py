@@ -17,7 +17,6 @@ import datetime as dt
 import os
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import pytest
 import structlog
@@ -171,121 +170,6 @@ async def test_sweeper_no_candidate_does_not_log_removal(
 
     assert deleted == 0
     assert [e for e in captured if e.get("event") == "audio_sweeper.orphans_removed"] == []
-
-
-async def test_orchestrator_refuses_new_job_below_min_free_gb(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Garde disque fail closed : en dessous de audio_min_free_gb, le job est
-    refusé AVANT tout docker run — mieux vaut refuser que remplir le disque
-    en silence. `audio_volume_dir` pointe vers un VRAI répertoire (tmp_path)
-    pour que `shutil.disk_usage` mesure un espace réel ; `audio_min_free_gb`
-    est posé à une valeur absurdement haute pour que le refus soit
-    déterministe quel que soit l'espace réellement libre sur la machine de
-    test (pas de dépendance à l'état du disque, cf. skill tests)."""
-    from role_builder.config import settings
-    from role_builder.db_helpers import scraping_jobs as sj
-    from role_builder.db_helpers import sources as sm
-    from role_builder.services import scraper_orchestrator
-
-    monkeypatch.setattr(settings, "audio_volume_host_dir", "/srv/audio-host", raising=False)
-    monkeypatch.setattr(settings, "audio_volume_dir", str(tmp_path), raising=False)
-    monkeypatch.setattr(settings, "audio_min_free_gb", 10**9, raising=False)
-
-    mark_failed_calls: list[tuple[Any, str]] = []
-
-    async def fake_mark_processing(job_id: Any, **kw: Any) -> None:
-        return None
-
-    async def fake_mark_failed(job_id: Any, error: str, **kw: Any) -> None:
-        mark_failed_calls.append((job_id, error))
-
-    async def fake_get_source(*args: Any, **kw: Any) -> None:
-        raise AssertionError(
-            "get_source ne doit pas être appelé : refus avant résolution de source"
-        )
-
-    def _must_not_run(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("run_task ne doit pas être appelé : garde disque déclenchée")
-
-    monkeypatch.setattr(sj, "mark_job_processing", fake_mark_processing)
-    monkeypatch.setattr(sj, "mark_job_failed", fake_mark_failed)
-    monkeypatch.setattr(sm, "get_source", fake_get_source)
-    monkeypatch.setattr(scraper_orchestrator, "run_task", _must_not_run)
-
-    job = {
-        "id": uuid4(),
-        "source_id": uuid4(),
-        "source_item_id": None,
-        "tenant_id": uuid4(),
-        "command": "download",
-        "credentials_id": None,
-    }
-    orch = scraper_orchestrator.ScraperOrchestrator(pool=object(), worker_id="w-1")  # type: ignore[arg-type]
-    await orch.process_one_job(job)
-
-    assert len(mark_failed_calls) == 1
-    failed_job_id, error_msg = mark_failed_calls[0]
-    assert failed_job_id == job["id"]
-    assert "espace disque" in error_msg
-
-
-async def test_orchestrator_refuses_job_when_audio_volume_dir_unreachable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Si `audio_volume_dir` est inaccessible DEPUIS L'ORCHESTRATEUR (montage
-    absent côté backend, droits), `shutil.disk_usage` lève — on ne sait alors
-    pas s'il reste de la place. Refuser le job plutôt que de laisser passer
-    un job sur une garde qu'on ne peut pas vérifier : sinon une exception non
-    rattrapée laisserait le job bloqué `processing` pour toujours (pire que
-    l'absence de garde), au lieu d'un refus bruyant et visible."""
-    from role_builder.config import settings
-    from role_builder.db_helpers import scraping_jobs as sj
-    from role_builder.db_helpers import sources as sm
-    from role_builder.services import scraper_orchestrator
-
-    monkeypatch.setattr(settings, "audio_volume_host_dir", "/srv/audio-host", raising=False)
-    # Chemin garanti absent : pas de dépendance à l'état réel du disque.
-    monkeypatch.setattr(
-        settings, "audio_volume_dir", "/this/path/does/not/exist/ever", raising=False
-    )
-
-    mark_failed_calls: list[tuple[Any, str]] = []
-
-    async def fake_mark_processing(job_id: Any, **kw: Any) -> None:
-        return None
-
-    async def fake_mark_failed(job_id: Any, error: str, **kw: Any) -> None:
-        mark_failed_calls.append((job_id, error))
-
-    async def fake_get_source(*args: Any, **kw: Any) -> None:
-        raise AssertionError(
-            "get_source ne doit pas être appelé : refus avant résolution de source"
-        )
-
-    def _must_not_run(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("run_task ne doit pas être appelé : garde disque indisponible")
-
-    monkeypatch.setattr(sj, "mark_job_processing", fake_mark_processing)
-    monkeypatch.setattr(sj, "mark_job_failed", fake_mark_failed)
-    monkeypatch.setattr(sm, "get_source", fake_get_source)
-    monkeypatch.setattr(scraper_orchestrator, "run_task", _must_not_run)
-
-    job = {
-        "id": uuid4(),
-        "source_id": uuid4(),
-        "source_item_id": None,
-        "tenant_id": uuid4(),
-        "command": "download",
-        "credentials_id": None,
-    }
-    orch = scraper_orchestrator.ScraperOrchestrator(pool=object(), worker_id="w-1")  # type: ignore[arg-type]
-    await orch.process_one_job(job)  # ne doit pas lever
-
-    assert len(mark_failed_calls) == 1
-    failed_job_id, error_msg = mark_failed_calls[0]
-    assert failed_job_id == job["id"]
-    assert "garde disque indisponible" in error_msg
 
 
 async def test_sweeper_continues_when_a_file_vanishes_mid_scan(

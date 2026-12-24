@@ -19,6 +19,12 @@ from role_builder.schemas.results import ItemResult
 from role_builder.services.acquisition.errors import AcquisitionError
 from role_builder.services.result_retention import retention_cutoff
 
+CANCELLED = "CANCELLED"
+SEARCH_FAILED = "SEARCH_FAILED"
+# Requêtes dont les vidéos restantes ne seront pas traitées, et pourquoi. Une
+# recherche échouée a pu laisser derrière elle les vidéos trouvées avant.
+ABANDONED = {"cancelled": CANCELLED, "failed": SEARCH_FAILED}
+
 
 async def get_result(
     item_id: UUID,
@@ -46,10 +52,10 @@ async def get_result(
     if status == "failed":
         return ItemResult(item_id=item_id, status="failed", error=item["error"])
     if status != "transcribed":
-        # L'annulation porte sur la requête et ne touche pas les items : sans ce
+        # L'arrêt porte sur la requête et ne touche pas les items : sans ce
         # détour, l'appelant interrogerait sans fin une vidéo abandonnée.
-        if request is not None and request["status"] == "cancelled":
-            return ItemResult(item_id=item_id, status="failed", error="CANCELLED")
+        if request is not None and (reason := ABANDONED.get(request["status"])):
+            return ItemResult(item_id=item_id, status="failed", error=reason)
         return ItemResult(item_id=item_id, status="in_progress")
     return await _resolve_available_result(item_id, tenant_id=tenant_id, now=now, pool=pool)
 
