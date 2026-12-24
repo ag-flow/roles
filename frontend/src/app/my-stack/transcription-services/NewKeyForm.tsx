@@ -11,7 +11,7 @@ export interface NewKey {
   storage: string | null;
 }
 
-export const EMPTY_KEY: NewKey = { service: 'openai-whisper', value: '', storage: null };
+export const EMPTY_KEY: NewKey = { service: 'assemblyai', value: '', storage: null };
 
 const LOCAL_STORAGE = 'local';
 

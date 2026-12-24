@@ -3,7 +3,21 @@ import type {
   KeyUsage,
   TestKeyResult,
   TranscriptionKey,
+  TranscriptionProvider,
 } from '../types';
+
+// Services auxquels le backend sait confier une vidéo (services/transcription/transcriber.py).
+const CONNECTED: readonly TranscriptionProvider[] = ['assemblyai', 'deepgram', 'openai-whisper'];
+
+export const isConnected = (provider: TranscriptionProvider) => CONNECTED.includes(provider);
+
+/** `keyIds` : toutes les clés, la première à utiliser en tête. */
+export async function setKeysOrder(keyIds: string[]): Promise<TranscriptionKey[]> {
+  return api<TranscriptionKey[]>('/api/transcription-keys/order', {
+    method: 'PUT',
+    body: JSON.stringify({ key_ids: keyIds }),
+  });
+}
 
 export async function listKeys(): Promise<TranscriptionKey[]> {
   return api<TranscriptionKey[]>('/api/transcription-keys');
@@ -15,8 +29,6 @@ export async function createKey(body: {
   workers_count?: number;
   rate_limit_jobs?: number | null;
   rate_limit_period_s?: number | null;
-  is_primary?: boolean;
-  is_fallback?: boolean;
 }): Promise<TranscriptionKey> {
   return api<TranscriptionKey>('/api/transcription-keys', {
     method: 'POST',
@@ -30,8 +42,6 @@ export async function updateKey(
     workers_count?: number;
     rate_limit_jobs?: number | null;
     rate_limit_period_s?: number | null;
-    is_primary?: boolean;
-    is_fallback?: boolean;
   },
 ): Promise<TranscriptionKey> {
   return api<TranscriptionKey>(`/api/transcription-keys/${id}`, {

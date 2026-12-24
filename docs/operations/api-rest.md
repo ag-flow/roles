@@ -18,13 +18,15 @@ Forme exacte des échanges : `docs/contracts/roles-mcp.openapi.json`.
    `false` avant de la tenir pour complète.
 7. `POST /api/jobs/{id}/cancel` arrête un travail en cours. Les textes déjà obtenus restent lisibles.
 
-La transcription est payée par la clé AssemblyAI enregistrée dans « Ma stack › Services de
-transcription ». Sans clé utilisable (absente, refusée, sans crédit ou au plafond mensuel), une
+La transcription est payée par vos clés (AssemblyAI, Deepgram, OpenAI Whisper) enregistrées dans
+« Ma stack › Services de transcription ». Elles servent dans l'ordre affiché : la deuxième ne sert que
+lorsque les workers, le rythme ou le plafond de la première sont atteints, et ainsi de suite. Sans clé utilisable (absente, refusée, sans crédit ou au plafond mensuel), une
 vidéo reste `in_progress` à l'étape `audio_ready` et repart d'elle-même dès qu'une clé convient. Au bout
 de 35 jours sans qu'aucune transcription ne démarre, elle passe `failed`.
 
 Une clé peut aussi limiter son rythme (« 1 vidéo toutes les 5 minutes »), sur le même écran : les
-vidéos suivantes attendent leur tour à l'étape `audio_ready`.
+vidéos suivantes passent à la clé suivante ou, si toutes sont complètes, attendent à l'étape
+`audio_ready`.
 
 Au-delà de 20 audios en attente pour une même personne, ses téléchargements patientent aussi : les
 vidéos restent alors à l'étape `waiting`, et repartent à mesure que la file se vide.
@@ -39,6 +41,10 @@ curl -X PATCH https://<site>/api/jobs/{id} \
 ```
 
 Un compte Instagram ne se liste qu'avec un compte Instagram enregistré dans « Ma stack ».
+
+Plusieurs comptes d'un même réseau servent à tour de rôle, celui qui a servi il y a le plus longtemps
+d'abord. Après 3 échecs de suite, un compte est mis de côté une heure ; relancer un travail le réessaie
+aussitôt. Si aucun compte n'est libre, la vidéo attend.
 
 ## Portée d'une clé
 

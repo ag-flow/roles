@@ -11,22 +11,28 @@ from uuid import UUID
 
 import asyncpg
 
-# La clé retenue est la principale, sinon la plus ancienne ; une clé refusée,
-# épuisée ou au plafond mensuel est écartée. Sans clé utilisable, le job attend.
-# Exception : une demande déjà faite revient à la clé qui l'a payée, même au
-# plafond, sinon une autre clé la paierait une seconde fois.
-# Le plafond compte aussi les transcriptions en cours, pas encore facturées ;
-# il peut donc être dépassé d'une vidéo, pas de plusieurs.
-# Le rythme se mesure sur une fenêtre glissante. Au rythme atteint, le job attend
-# sa clé, comme pour les workers : il ne passe pas sur une autre.
+# Les clés servent dans l'ordre choisi par la personne : la suivante ne prend le
+# job que si les précédentes sont complètes (workers, rythme, plafond), refusées
+# ou épuisées. Si aucune ne peut le prendre, le job attend.
+# Exception : une demande déjà faite attend la clé qui l'a payée, même au plafond :
+# une autre la paierait une seconde fois.
+# Le plafond compte aussi les transcriptions en cours : il est dépassé d'une vidéo au plus.
 # Les totaux par clé sont calculés une fois, pas pour chaque job en attente : au
 # rythme atteint, toute la file est relue à chaque passage.
 _CLAIM = """
-    WITH running AS MATERIALIZED (
+    WITH rate AS (
+        SELECT * FROM unnest($1::text[], $2::float8[]) AS r(provider, usd)
+    ), running AS MATERIALIZED (
         SELECT j.transcription_key_id AS key_id, count(*) AS jobs,
-               count(*) FILTER (WHERE j.provider_job_id IS NULL) AS launching,
-               sum(COALESCE(i.duration_s, 3600)) / 3600.0 * $2::float8 AS usd
+               -- Pas encore comptées dans `launched`.
+               count(*) FILTER (WHERE j.provider_job_id IS NULL AND NOT EXISTS (
+                   SELECT 1 FROM transcription_launches l
+                   WHERE l.transcription_key_id = j.transcription_key_id
+                     AND l.launched_at = j.claimed_at)) AS launching,
+               sum(COALESCE(i.duration_s, 3600) / 3600.0 * rate.usd) AS usd
         FROM transcription_jobs j JOIN source_items i ON i.id = j.source_item_id
+        JOIN user_transcription_keys uk ON uk.id = j.transcription_key_id
+        LEFT JOIN rate ON rate.provider = uk.provider
         -- Annulée en cours de route, une transcription continue et sera facturée.
         WHERE j.status = 'claimed' OR (j.status = 'cancelled' AND j.id = ANY($3::uuid[]))
         GROUP BY 1
@@ -44,9 +50,7 @@ _CLAIM = """
     JOIN source_items i ON i.id = j.source_item_id
     JOIN acquisition_requests r ON r.source_id = i.source_id
     CROSS JOIN LATERAL (
-        SELECT uk.id, uk.user_id, uk.secret_id, uk.provider, uk.workers_count,
-               uk.rate_limit_jobs, already.paid, COALESCE(running.jobs, 0) AS running,
-               COALESCE(running.launching, 0) + COALESCE(launched.jobs, 0) AS launched
+        SELECT uk.id, uk.user_id, uk.secret_id, uk.provider
         FROM user_transcription_keys uk
         LEFT JOIN running ON running.key_id = uk.id
         LEFT JOIN launched ON launched.key_id = uk.id
@@ -55,16 +59,26 @@ _CLAIM = """
         ) already
         WHERE uk.user_id = r.user_id AND uk.status = 'active' AND uk.secret_id IS NOT NULL
           AND uk.provider = ANY($1::text[])
-          AND (already.paid IS TRUE OR uk.monthly_cap_usd IS NULL
+          AND COALESCE(running.jobs, 0) < uk.workers_count
+          AND (already.paid IS TRUE OR (
+              (uk.monthly_cap_usd IS NULL
                OR uk.current_month_spend_usd + COALESCE(running.usd, 0) < uk.monthly_cap_usd)
-        ORDER BY (already.paid IS TRUE) DESC, uk.is_primary DESC, uk.created_at
+              AND (uk.rate_limit_jobs IS NULL
+                   OR COALESCE(running.launching, 0) + COALESCE(launched.jobs, 0)
+                      < uk.rate_limit_jobs)
+              AND NOT EXISTS (
+                  SELECT 1 FROM user_transcription_keys payer
+                  WHERE j.provider_job_id IS NOT NULL AND payer.id = j.transcription_key_id
+                    AND payer.status = 'active' AND payer.secret_id IS NOT NULL
+                    AND payer.provider = ANY($1::text[]))))
+        -- La clé qui vient d'échouer passe la dernière : son service est peut-être en panne.
+        ORDER BY (j.error IS NOT NULL AND already.paid IS NOT TRUE
+                  AND uk.id = j.transcription_key_id) IS TRUE, uk.priority, uk.created_at
         LIMIT 1
     ) k
     WHERE j.status = 'pending'
       AND r.status <> 'cancelled'
       AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= now())
-      AND k.running < k.workers_count
-      AND (k.paid IS TRUE OR k.rate_limit_jobs IS NULL OR k.launched < k.rate_limit_jobs)
     ORDER BY j.priority DESC, j.created_at
     LIMIT 1
     FOR UPDATE OF j SKIP LOCKED
@@ -72,15 +86,16 @@ _CLAIM = """
 
 
 async def db_claim_next(
-    providers: list[str], *, usd_per_hour: float, running: list[UUID], pool: asyncpg.Pool
+    usd_per_hour: dict[str, float], *, running: list[UUID], pool: asyncpg.Pool
 ) -> dict[str, Any] | None:
     """Prend la plus ancienne transcription faisable, avec la clé qui la paiera.
 
-    `usd_per_hour` : tarif servant à estimer les transcriptions en cours.
+    `usd_per_hour` : services utilisables, avec le tarif qui sert à estimer les
+    transcriptions en cours.
     `running` : jobs dont la transcription tourne encore, annulés compris.
     """
     async with pool.acquire() as conn, conn.transaction():
-        row = await conn.fetchrow(_CLAIM, providers, usd_per_hour, running)
+        row = await conn.fetchrow(_CLAIM, list(usd_per_hour), list(usd_per_hour.values()), running)
         if row is None:
             return None
         await conn.execute(
@@ -97,8 +112,7 @@ async def db_claim_next(
 async def db_requeue_orphans(running: list[UUID], *, pool: asyncpg.Pool) -> int:
     """Remet en attente les jobs pris dont personne ne s'occupe plus.
 
-    Après un redémarrage, ou quand la base était injoignable au moment de clore.
-    Suppose un seul backend : un second se verrait retirer ses jobs.
+    Après un redémarrage ou une panne de la base. Suppose un seul backend.
     """
     rows = await pool.fetch(
         """
@@ -158,23 +172,35 @@ async def db_close_hopeless(*, max_wait_days: int, pool: asyncpg.Pool) -> int:
     return len(rows)
 
 
-async def db_save_provider_job(
+async def db_record_launch(
     job_id: UUID, provider_job_id: str | None, *, pool: asyncpg.Pool
 ) -> None:
-    """Retient la demande acceptée par le service, qui compte dans le rythme ; None l'oublie."""
+    """Compte dans le rythme la demande acceptée par le service.
+
+    `provider_job_id` permet de la relire après une interruption. None : le service a
+    déjà tout transcrit, et c'est le début de la demande qui compte, non sa fin.
+    """
     await pool.execute(
         """
         WITH job AS (
             UPDATE transcription_jobs SET provider_job_id = $2, updated_at = now()
-            WHERE id = $1 RETURNING transcription_key_id
+            WHERE id = $1 RETURNING transcription_key_id, claimed_at
         )
-        INSERT INTO transcription_launches (transcription_key_id, user_id)
-        SELECT uk.id, uk.user_id FROM job
+        INSERT INTO transcription_launches (transcription_key_id, user_id, launched_at)
+        SELECT uk.id, uk.user_id, CASE WHEN $2::text IS NULL THEN job.claimed_at ELSE now() END
+        FROM job
         JOIN user_transcription_keys uk ON uk.id = job.transcription_key_id
-        WHERE $2::text IS NOT NULL
         """,
         job_id,
         provider_job_id,
+    )
+
+
+async def db_forget_provider_job(job_id: UUID, *, pool: asyncpg.Pool) -> None:
+    """Oublie une demande qui n'aboutira pas : il faudra en refaire une."""
+    await pool.execute(
+        "UPDATE transcription_jobs SET provider_job_id = NULL, updated_at = now() WHERE id = $1",
+        job_id,
     )
 
 
@@ -253,8 +279,7 @@ async def db_fail(job_id: UUID, *, error: str, pool: asyncpg.Pool) -> None:
 def _storable(value: Any) -> Any:
     """Retire ce que PostgreSQL refuse dans un `jsonb`.
 
-    La transcription est déjà payée : perdre un caractère illisible vaut mieux
-    que tout rejeter.
+    Déjà payé : perdre un caractère illisible vaut mieux que tout rejeter.
     """
     if isinstance(value, dict):
         return {key: _storable(item) for key, item in value.items()}

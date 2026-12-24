@@ -133,11 +133,11 @@ async def test_list_active_keys_for_user_filters_user_and_status(
 
 
 async def test_get_primary_key_returns_row_or_none(stub_conn: _StubConn, stub_pool: Any) -> None:
-    """get_primary_key picks is_primary=true AND status='active'."""
+    """get_primary_key rend la première clé active, par priorité."""
     from role_builder.db_helpers import transcription_keys
 
     user_id = uuid4()
-    row = {"id": uuid4(), "user_id": user_id, "is_primary": True, "status": "active"}
+    row = {"id": uuid4(), "user_id": user_id, "status": "active"}
     stub_conn.fetchrow_return = row
 
     result = await transcription_keys.get_primary_key(user_id, pool=stub_pool)
@@ -146,7 +146,7 @@ async def test_get_primary_key_returns_row_or_none(stub_conn: _StubConn, stub_po
     method, query, args = stub_conn.calls[0]
     assert method == "fetchrow"
     assert "FROM user_transcription_keys" in query
-    assert "is_primary = true" in query
+    assert "ORDER BY priority" in query
     assert "status = 'active'" in query or "status='active'" in query.replace(" ", "")
     assert user_id in args
 
@@ -193,7 +193,7 @@ async def test_mark_invalid_updates_status(stub_conn: _StubConn, stub_pool: Any)
 async def test_insert_transcription_key_simple_no_transaction(
     stub_conn: _StubConn, stub_pool: Any
 ) -> None:
-    """insert_transcription_key sans is_primary → INSERT direct, pas de transaction."""
+    """insert_transcription_key → un seul INSERT."""
     from role_builder.db_helpers import transcription_keys
 
     expected_id = uuid4()
@@ -225,41 +225,10 @@ async def test_insert_transcription_key_simple_no_transaction(
     assert "deepgram" in args
 
 
-async def test_insert_transcription_key_with_is_primary_uses_transaction(
-    stub_conn: _StubConn, stub_pool: Any
-) -> None:
-    """insert_transcription_key avec is_primary=True → transaction + UPDATE démote + INSERT."""
-    from role_builder.db_helpers import transcription_keys
-
-    expected_id = uuid4()
-    stub_conn.fetchval_return = expected_id
-
-    tenant_id = uuid4()
-    user_id = uuid4()
-    result = await transcription_keys.insert_transcription_key(
-        tenant_id=tenant_id,
-        user_id=user_id,
-        provider="openai-whisper",
-        label=None,
-        secret_id=uuid4(),
-        is_primary=True,
-        pool=stub_pool,
-    )
-
-    assert result == expected_id
-    assert stub_conn.transaction_count == 1  # Une transaction ouverte
-    # Premier appel = UPDATE démote, dernier = INSERT RETURNING
-    execute_calls = [c for c in stub_conn.calls if c[0] == "execute"]
-    assert len(execute_calls) >= 1
-    demote_query = execute_calls[0][1]
-    assert "is_primary = false" in demote_query
-    assert "user_id = $1" in demote_query
-
-
 async def test_list_keys_for_user_returns_all_statuses(
     stub_conn: _StubConn, stub_pool: Any
 ) -> None:
-    """list_keys_for_user retourne toutes les clés (pas juste active), ORDER BY created_at DESC."""
+    """list_keys_for_user retourne toutes les clés (pas juste active), par priorité."""
     from role_builder.db_helpers import transcription_keys
 
     user_id = uuid4()
@@ -277,7 +246,7 @@ async def test_list_keys_for_user_returns_all_statuses(
     assert "FROM user_transcription_keys" in query
     assert "user_id = $1" in query
     assert "status" not in query  # pas de filtre status
-    assert "ORDER BY created_at DESC" in query
+    assert "ORDER BY priority, created_at" in query
     assert args == (user_id,)
 
 
@@ -320,24 +289,6 @@ async def test_update_key_settings_workers_count_only_no_transaction(
     assert "updated_at" in query
     assert key_id in args
     assert 3 in args
-
-
-async def test_update_key_settings_is_primary_true_uses_transaction(
-    stub_conn: _StubConn, stub_pool: Any
-) -> None:
-    """update_key_settings avec is_primary=True → transaction pour démote + UPDATE."""
-    from role_builder.db_helpers import transcription_keys
-
-    key_id = uuid4()
-    user_id = uuid4()
-    stub_conn.fetchrow_return = {"user_id": user_id}
-
-    await transcription_keys.update_key_settings(key_id, is_primary=True, pool=stub_pool)
-
-    assert stub_conn.transaction_count == 1
-    # Vérifier qu'il y a eu un fetchrow pour récupérer user_id, puis les UPDATEs
-    fetchrow_calls = [c for c in stub_conn.calls if c[0] == "fetchrow"]
-    assert len(fetchrow_calls) == 1
 
 
 async def test_update_key_settings_all_none_is_noop(stub_conn: _StubConn, stub_pool: Any) -> None:
@@ -399,24 +350,6 @@ async def test_reset_monthly_spend_all_parses_count(stub_conn: _StubConn, stub_p
     method, query, args = stub_conn.calls[0]
     assert method == "execute"
     assert "current_month_spend_usd = 0" in query
-
-
-async def test_revoke_key_sets_status_revoked_and_clears_flags(
-    stub_conn: _StubConn, stub_pool: Any
-) -> None:
-    """revoke_key UPDATE status='revoked' + is_primary=false + is_fallback=false."""
-    from role_builder.db_helpers import transcription_keys
-
-    key_id = uuid4()
-    await transcription_keys.revoke_key(key_id, pool=stub_pool)
-
-    method, query, args = stub_conn.calls[0]
-    assert method == "execute"
-    assert "UPDATE user_transcription_keys" in query
-    assert "revoked" in query
-    assert "is_primary = false" in query
-    assert "is_fallback = false" in query
-    assert key_id in args
 
 
 async def test_delete_key_sends_delete(stub_conn: _StubConn, stub_pool: Any) -> None:

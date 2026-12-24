@@ -18,11 +18,12 @@ from role_builder.config import settings
 from role_builder.db_helpers import transcription_keys as keys
 from role_builder.db_helpers import transcription_queue as queue
 from role_builder.services.secret_store import get_secret_store
-from role_builder.services.transcription import assemblyai
+from role_builder.services.transcription import assemblyai, deepgram, openai_whisper
 from role_builder.services.transcription.errors import (
     KeyExhaustedError,
     KeyRefusedError,
     KeyUnreadableError,
+    ProviderError,
     ProviderJobLostError,
     ProviderUnavailableError,
     TranscriptionFailedError,
@@ -30,7 +31,9 @@ from role_builder.services.transcription.errors import (
 
 log = structlog.get_logger(__name__)
 
-PROVIDERS = {assemblyai.NAME: assemblyai}
+# Un service rend soit un identifiant, à relire plus tard, soit le transcript
+# directement ; `on_started` reçoit alors None.
+PROVIDERS = {provider.NAME: provider for provider in (assemblyai, deepgram, openai_whisper)}
 IDLE_S = 2.0
 # Attentes de 1, 2, 4, 8 et 16 minutes : une demi-heure de panne est absorbée.
 MAX_ATTEMPTS = 6
@@ -38,7 +41,7 @@ _FIRST_DELAY_S = 60
 _UNREADABLE_KEY_DELAY_S = 300
 # Plus d'un mois : une clé au plafond redevient utilisable le mois suivant.
 MAX_WAIT_DAYS = 35
-_USD_PER_HOUR = max(provider.MAX_USD_PER_HOUR for provider in PROVIDERS.values())
+_USD_PER_HOUR = {name: provider.MAX_USD_PER_HOUR for name, provider in PROVIDERS.items()}
 
 
 class Transcriber:
@@ -76,10 +79,7 @@ class Transcriber:
         if closed:
             log.warning("transcriber.hopeless_jobs_closed", count=closed)
         while job := await queue.db_claim_next(
-            list(PROVIDERS),
-            usd_per_hour=_USD_PER_HOUR,
-            running=list(self._running),
-            pool=self._pool,
+            _USD_PER_HOUR, running=list(self._running), pool=self._pool
         ):
             task = asyncio.create_task(self._run(job))
             self._running[job["id"]] = task
@@ -120,7 +120,7 @@ class Transcriber:
             )
         except ProviderUnavailableError as exc:
             if isinstance(exc, ProviderJobLostError):
-                await queue.db_save_provider_job(job["id"], None, pool=self._pool)
+                await queue.db_forget_provider_job(job["id"], pool=self._pool)
             await self._retry_later(job, str(exc))
         except TranscriptionFailedError as exc:
             await self._fail(job, str(exc))
@@ -136,16 +136,22 @@ class Transcriber:
         if not api_key:
             raise KeyUnreadableError("clé de transcription illisible")
 
-        async def save(provider_job_id: str) -> None:
-            await queue.db_save_provider_job(job["id"], provider_job_id, pool=self._pool)
+        async def started(provider_job_id: str | None) -> None:
+            await queue.db_record_launch(job["id"], provider_job_id, pool=self._pool)
 
-        content = await provider.transcribe(
-            audio,
-            api_key=api_key,
-            language=job["language"],
-            provider_job_id=job["provider_job_id"],
-            on_started=save,
-        )
+        try:
+            content = await provider.transcribe(
+                audio,
+                api_key=api_key,
+                language=job["language"],
+                provider_job_id=job["provider_job_id"],
+                on_started=started,
+            )
+        except ProviderError as exc:
+            # Sans transcript, mais dû : non compté, il échapperait au plafond mensuel.
+            if exc.billed_usd:
+                await keys.increment_spend(job["key_id"], exc.billed_usd, pool=self._pool)
+            raise
         cost = provider.cost_usd(content)
         content["metadata"]["cost_estimate_usd"] = cost
         stored = await queue.db_store_result(

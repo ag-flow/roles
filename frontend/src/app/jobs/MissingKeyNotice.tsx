@@ -2,21 +2,20 @@
 
 import Link from 'next/link';
 import useSWR from 'swr';
-import { listKeys } from '@/lib/api/transcription-keys';
+import { isConnected, listKeys } from '@/lib/api/transcription-keys';
 import type { TranscriptionKey } from '@/lib/types';
 
-// Seul service branché côté backend (services/transcription/transcriber.py).
 const isUsable = (key: TranscriptionKey) =>
-  key.provider === 'assemblyai' &&
+  isConnected(key.provider) &&
   key.status === 'active' &&
   (key.monthly_cap_usd === null || key.current_month_spend_usd < key.monthly_cap_usd);
 
 function explain(keys: TranscriptionKey[]): string {
-  const mine = keys.filter((key) => key.provider === 'assemblyai');
-  if (mine.length === 0) return 'Aucune clé AssemblyAI enregistrée.';
-  if (mine.some((key) => key.status === 'active')) return 'Le plafond mensuel de la clé AssemblyAI est atteint.';
-  if (mine.some((key) => key.status === 'exhausted')) return 'Le compte AssemblyAI n’a plus de crédit.';
-  return 'La clé AssemblyAI est refusée.';
+  const mine = keys.filter((key) => isConnected(key.provider));
+  if (mine.length === 0) return 'Aucune clé de transcription utilisable enregistrée.';
+  if (mine.some((key) => key.status === 'active')) return 'Le plafond mensuel de vos clés de transcription est atteint.';
+  if (mine.some((key) => key.status === 'exhausted')) return 'Vos comptes de transcription n’ont plus de crédit.';
+  return 'Vos clés de transcription sont refusées.';
 }
 
 export function MissingKeyNotice() {

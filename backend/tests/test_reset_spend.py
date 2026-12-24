@@ -15,8 +15,8 @@ from tests.services.acquisition.conftest import pool  # noqa: F401
 async def _key(pool: asyncpg.Pool, user_id: UUID) -> UUID:
     return await pool.fetchval(
         "INSERT INTO user_transcription_keys "
-        "(tenant_id, user_id, provider, status, monthly_cap_usd, current_month_spend_usd) "
-        "SELECT tenant_id, $1, 'assemblyai', 'active', 5, 4.5 FROM users LIMIT 1 RETURNING id",
+        "(tenant_id, user_id, provider, status, monthly_cap_usd, current_month_spend_usd, priority) "
+        "SELECT tenant_id, $1, 'assemblyai', 'active', 5, 4.5, 1 FROM users LIMIT 1 RETURNING id",
         user_id,
     )
 

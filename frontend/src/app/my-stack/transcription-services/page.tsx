@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { listKeys, deleteKey, testKey } from '@/lib/api/transcription-keys';
+import { listKeys, deleteKey, setKeysOrder, testKey } from '@/lib/api/transcription-keys';
 import { KeysList } from './KeysList';
 import { AddKeyModal } from './AddKeyModal';
 
@@ -20,6 +20,15 @@ export default function TranscriptionServicesPage() {
       await mutate();
     } catch (e) {
       window.alert('Erreur : ' + String(e));
+    }
+  };
+
+  const handleReorder = async (ids: string[]) => {
+    try {
+      await mutate(await setKeysOrder(ids), { revalidate: false });
+    } catch (e) {
+      window.alert('Erreur : ' + String(e));
+      await mutate();
     }
   };
 
@@ -64,12 +73,19 @@ export default function TranscriptionServicesPage() {
           <strong>Aucune clé active.</strong> Sans clé, les vidéos ne peuvent pas être transcrites.
         </div>
       ) : (
-        <KeysList
-          keys={keys}
-          onTest={handleTest}
-          onDelete={handleDelete}
-          onChanged={async () => { await mutate(); }}
-        />
+        <>
+          <p style={{ margin: '0 0 12px', fontSize: 14, color: '#6b7280' }}>
+            Le service 1 est utilisé en premier. Quand tous ses workers sont occupés, ou que son
+            rythme ou son plafond est atteint, la vidéo suivante passe au service 2, et ainsi de suite.
+          </p>
+          <KeysList
+            keys={keys}
+            onTest={handleTest}
+            onDelete={handleDelete}
+            onReorder={handleReorder}
+            onChanged={async () => { await mutate(); }}
+          />
+        </>
       )}
 
       {modalOpen && (

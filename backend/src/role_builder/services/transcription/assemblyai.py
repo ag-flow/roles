@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from role_builder.services.transcription import http
 from role_builder.services.transcription.errors import (
     KeyExhaustedError,
     KeyRefusedError,
@@ -27,12 +28,7 @@ _USD_PER_HOUR = {"assemblyai-stt-3-7": 0.21, "universal-2": 0.15}
 # AssemblyAI admet 60 lectures par minute et par demande.
 POLL_INTERVAL_S = 4.0
 _DEADLINE_S = 3 * 3600.0
-_CHUNK = 1024 * 1024
 _SERVER_ERRORS = ("internal server error", "server error")
-
-
-def _transport() -> httpx.AsyncBaseTransport:
-    return httpx.AsyncHTTPTransport(retries=2)
 
 
 async def transcribe(
@@ -41,7 +37,7 @@ async def transcribe(
     api_key: str,
     language: str | None,
     provider_job_id: str | None,
-    on_started: Callable[[str], Awaitable[None]],
+    on_started: Callable[[str | None], Awaitable[None]],
 ) -> dict[str, Any]:
     """Rend le transcript au format pivot.
 
@@ -50,7 +46,7 @@ async def transcribe(
     async with httpx.AsyncClient(
         base_url=BASE_URL,
         headers={"authorization": api_key},
-        transport=_transport(),
+        transport=http.transport(),
         timeout=httpx.Timeout(30.0, read=120.0, write=120.0),
     ) as client:
         try:
@@ -81,19 +77,13 @@ async def _start(client: httpx.AsyncClient, audio: Path, language: str | None) -
     uploaded = _body(
         await client.post(
             "/v2/upload",
-            content=_chunks(audio),
+            content=http.chunks(audio),
             headers={"content-length": str(size), "content-type": "application/octet-stream"},
         )
     )
     request: dict[str, Any] = {"audio_url": uploaded["upload_url"], "speech_models": _MODELS}
     request |= {"language_code": language} if language else {"language_detection": True}
     return str(_body(await client.post("/v2/transcript", json=request))["id"])
-
-
-async def _chunks(audio: Path) -> AsyncIterator[bytes]:
-    with await asyncio.to_thread(audio.open, "rb") as file:
-        while chunk := await asyncio.to_thread(file.read, _CHUNK):
-            yield chunk
 
 
 async def _wait(client: httpx.AsyncClient, provider_job_id: str) -> dict[str, Any]:

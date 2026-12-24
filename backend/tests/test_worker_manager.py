@@ -136,7 +136,6 @@ async def test_ensure_user_workers_running_spawns_delta(
         "provider": "openai-whisper",
         "workers_count": 3,
         "status": "active",
-        "is_primary": True,
         "tenant_id": uuid4(),
     }
 
@@ -176,7 +175,6 @@ async def test_ensure_user_workers_running_no_spawn_when_full(
         "provider": "openai-whisper",
         "workers_count": 2,
         "status": "active",
-        "is_primary": True,
         "tenant_id": uuid4(),
     }
 

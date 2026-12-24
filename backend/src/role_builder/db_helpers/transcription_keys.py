@@ -2,13 +2,13 @@
 
 Helpers Sprint 3 :
 - Listing des clés actives (globalement ou par user)
-- Récupération de la primary key d'un user (is_primary=true AND status='active')
+- Récupération de la première clé active d'un user
 - mark_exhausted / mark_invalid lors d'erreurs provider (HTTP 402, 401, etc.)
 
 Sprint 6 :
 - CRUD complet (insert, list_keys_for_user, get_key, update_key_settings,
   update_key_balance, increment_spend, reset_monthly_spend_all,
-  revoke_key, delete_key, list_active_keys_for_balance_polling)
+  delete_key, list_active_keys_for_balance_polling)
 """
 
 from __future__ import annotations
@@ -41,11 +41,11 @@ async def list_active_keys_for_user(user_id: UUID, *, pool: asyncpg.Pool) -> lis
 
 
 async def get_primary_key(user_id: UUID, *, pool: asyncpg.Pool) -> dict[str, Any] | None:
-    """Retourne la primary key active d'un user, ou None."""
+    """Retourne la première clé active d'un user, par priorité, ou None."""
     query = (
         "SELECT * FROM user_transcription_keys "
-        "WHERE user_id = $1 AND is_primary = true AND status = 'active' "
-        "LIMIT 1"
+        "WHERE user_id = $1 AND status = 'active' "
+        "ORDER BY priority, created_at LIMIT 1"
     )
     async with pool.acquire() as conn:
         row = await conn.fetchrow(query, user_id)
@@ -85,8 +85,6 @@ async def insert_transcription_key(
     label: str | None,
     secret_id: UUID,
     workers_count: int = 1,
-    is_primary: bool = False,
-    is_fallback: bool = False,
     monthly_cap_usd: float | None = None,
     rate_limit_jobs: int | None = None,
     rate_limit_period_s: int | None = None,
@@ -95,61 +93,57 @@ async def insert_transcription_key(
     """INSERT INTO user_transcription_keys RETURNING id.
 
     La clé référence un user_secrets (secret_id) — elle ne porte plus le
-    secret elle-même. Si is_primary=True : transaction qui démote d'abord
-    les autres primary du même user, puis insère la nouvelle ligne.
+    secret elle-même. Elle prend la dernière place dans l'ordre d'usage.
     """
-    insert_query = (
+    query = (
         "INSERT INTO user_transcription_keys "
         "(tenant_id, user_id, provider, label, secret_id, workers_count, "
-        "is_primary, is_fallback, monthly_cap_usd, rate_limit_jobs, rate_limit_period_s, "
-        "status, last_validated_at) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', now()) "
+        "monthly_cap_usd, rate_limit_jobs, rate_limit_period_s, "
+        "status, last_validated_at, priority) "
+        "SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, 'active', now(), "
+        "COALESCE(max(priority), 0) + 1 FROM user_transcription_keys WHERE user_id = $2 "
         "RETURNING id"
     )
-    demote_query = (
-        "UPDATE user_transcription_keys "
-        "SET is_primary = false, updated_at = now() "
-        "WHERE user_id = $1 AND is_primary = true"
-    )
     async with pool.acquire() as conn:
-        if is_primary:
-            async with conn.transaction():
-                await conn.execute(demote_query, user_id)
-                row_id = await conn.fetchval(
-                    insert_query,
-                    tenant_id,
-                    user_id,
-                    provider,
-                    label,
-                    secret_id,
-                    workers_count,
-                    is_primary,
-                    is_fallback,
-                    monthly_cap_usd,
-                    rate_limit_jobs,
-                    rate_limit_period_s,
-                )
-        else:
-            row_id = await conn.fetchval(
-                insert_query,
-                tenant_id,
-                user_id,
-                provider,
-                label,
-                secret_id,
-                workers_count,
-                is_primary,
-                is_fallback,
-                monthly_cap_usd,
-                rate_limit_jobs,
-                rate_limit_period_s,
-            )
+        row_id = await conn.fetchval(
+            query,
+            tenant_id,
+            user_id,
+            provider,
+            label,
+            secret_id,
+            workers_count,
+            monthly_cap_usd,
+            rate_limit_jobs,
+            rate_limit_period_s,
+        )
     return row_id  # type: ignore[return-value]
 
 
+async def db_set_order(key_ids: list[UUID], *, user_id: UUID, pool: asyncpg.Pool) -> bool:
+    """Range les clés d'une personne dans l'ordre donné.
+
+    False, sans rien changer, si la liste n'est pas exactement celle de ses clés :
+    une clé ajoutée entre-temps se retrouverait à une place que personne n'a choisie.
+    """
+    async with pool.acquire() as conn, conn.transaction():
+        rows = await conn.fetch(
+            "SELECT id FROM user_transcription_keys WHERE user_id = $1 ORDER BY id FOR UPDATE",
+            user_id,
+        )
+        if sorted(key_ids) != [row["id"] for row in rows]:
+            return False
+        await conn.execute(
+            "UPDATE user_transcription_keys k SET priority = o.position, updated_at = now() "
+            "FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, position) WHERE k.id = o.id",
+            key_ids,
+        )
+    return True
+
+
 async def list_keys_for_user(user_id: UUID, *, pool: asyncpg.Pool) -> list[dict[str, Any]]:
-    """SELECT * WHERE user_id=$1 ORDER BY created_at DESC. Tous status."""
-    query = "SELECT * FROM user_transcription_keys WHERE user_id = $1 ORDER BY created_at DESC"
+    """Toutes les clés d'une personne, tous statuts, dans l'ordre d'usage."""
+    query = "SELECT * FROM user_transcription_keys WHERE user_id = $1 ORDER BY priority, created_at"
     async with pool.acquire() as conn:
         rows = await conn.fetch(query, user_id)
     return [dict(r) if not isinstance(r, dict) else r for r in rows]
@@ -169,14 +163,11 @@ async def update_key_settings(
     key_id: UUID,
     *,
     workers_count: int | None = None,
-    is_primary: bool | None = None,
-    is_fallback: bool | None = None,
     monthly_cap_usd: float | None = None,
     pool: asyncpg.Pool,
 ) -> None:
     """Build dynamic SET clause selon les non-None.
 
-    Si is_primary=True : transaction qui démote les autres avant.
     updated_at=now() systématiquement.
     Si tous params None : no-op (pas d'appel SQL).
     """
@@ -187,14 +178,6 @@ async def update_key_settings(
     if workers_count is not None:
         parts.append(f"workers_count = ${idx}")
         values.append(workers_count)
-        idx += 1
-    if is_primary is not None:
-        parts.append(f"is_primary = ${idx}")
-        values.append(is_primary)
-        idx += 1
-    if is_fallback is not None:
-        parts.append(f"is_fallback = ${idx}")
-        values.append(is_fallback)
         idx += 1
     if monthly_cap_usd is not None:
         parts.append(f"monthly_cap_usd = ${idx}")
@@ -209,23 +192,7 @@ async def update_key_settings(
     update_query = f"UPDATE user_transcription_keys SET {set_clause} WHERE id = $1"
 
     async with pool.acquire() as conn:
-        if is_primary is True:
-            # Récupère user_id de la clé pour démote les autres
-            user_row = await conn.fetchrow(
-                "SELECT user_id FROM user_transcription_keys WHERE id = $1", key_id
-            )
-            async with conn.transaction():
-                if user_row is not None:
-                    await conn.execute(
-                        "UPDATE user_transcription_keys "
-                        "SET is_primary = false, updated_at = now() "
-                        "WHERE user_id = $1 AND is_primary = true AND id != $2",
-                        user_row["user_id"],
-                        key_id,
-                    )
-                await conn.execute(update_query, key_id, *values)
-        else:
-            await conn.execute(update_query, key_id, *values)
+        await conn.execute(update_query, key_id, *values)
 
 
 async def db_set_rate_limit(
@@ -308,18 +275,6 @@ async def reset_monthly_spend_all(*, pool: asyncpg.Pool) -> int:
         return int(result.split()[-1])
     except (IndexError, ValueError):
         return 0
-
-
-async def revoke_key(key_id: UUID, *, pool: asyncpg.Pool) -> None:
-    """UPDATE status='revoked', is_primary=false, is_fallback=false, updated_at=now()."""
-    query = (
-        "UPDATE user_transcription_keys "
-        "SET status = 'revoked', is_primary = false, is_fallback = false, "
-        "updated_at = now() "
-        "WHERE id = $1"
-    )
-    async with pool.acquire() as conn:
-        await conn.execute(query, key_id)
 
 
 async def delete_key(key_id: UUID, *, pool: asyncpg.Pool) -> None:

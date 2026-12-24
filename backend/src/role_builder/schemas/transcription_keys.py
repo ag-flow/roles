@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from role_builder.schemas.rate_limit import RateLimit
 
@@ -15,8 +15,7 @@ class TranscriptionKeyOut(BaseModel):
     provider: str
     label: str | None
     status: str
-    is_primary: bool
-    is_fallback: bool
+    priority: int
     workers_count: int
     rate_limit_jobs: int | None
     rate_limit_period_s: int | None
@@ -34,19 +33,27 @@ class CreateTranscriptionKeyRequest(RateLimit):
     Le provider est dérivé du secret_type du secret sélectionné.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
     secret_id: UUID
     label: str | None = None
     workers_count: int = Field(default=1, ge=1, le=5)
-    is_primary: bool = False
-    is_fallback: bool = False
 
 
 class UpdateTranscriptionKeyRequest(RateLimit):
     """Un champ absent ne change rien ; un rythme à null le retire."""
 
+    model_config = ConfigDict(extra="forbid")
+
     workers_count: int | None = Field(default=None, ge=1, le=5)
-    is_primary: bool | None = None
-    is_fallback: bool | None = None
+
+
+class SetOrderRequest(BaseModel):
+    """Toutes les clés de la personne, la première à utiliser en tête."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key_ids: list[UUID] = Field(min_length=1, max_length=100)
 
 
 class UpdateQuotaRequest(BaseModel):

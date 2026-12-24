@@ -73,8 +73,10 @@ un document docflow par vidéo*.
 - **La transcription est TOUJOURS un service distant**, choisi par l'utilisateur, et c'est **sa clé**
   qui paie : son plafond mensuel est appliqué. Whisper n'est **jamais** sur la machine. Elle est
   faite par le **backend** (`services/transcription/`, décidé le 2026-12-24), sans conteneur ;
-  **AssemblyAI** est le seul service branché. Sans clé utilisable, la vidéo attend. Le backend doit
-  rester **unique** : un second reprendrait les transcriptions du premier.
+  **AssemblyAI, Deepgram et OpenAI Whisper** sont branchés, pas Speechmatics. Ils servent dans l'ordre
+  de priorité choisi par la personne : le suivant ne sert que si les précédents sont complets. Sans clé
+  utilisable, la vidéo attend. Le backend doit rester **unique** : un second reprendrait les
+  transcriptions du premier.
 - **Hébergement** : stack Docker compose (Komodo). Plus rien ne pilote le Docker du host.
 - **Un travail a un propriétaire** (`acquisition_requests.user_id`), qui seul le voit en REST. Les
   **clés d'API** personnelles n'ouvrent que `/api/jobs`, `/api/results` et `/mcp` (`get_api_caller`) ; toute

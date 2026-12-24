@@ -31,8 +31,6 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
   const [label, setLabel] = useState('');
   const [workersCount, setWorkersCount] = useState(1);
   const [rateDraft, setRateDraft] = useState(() => toDraft({ rate_limit_jobs: null, rate_limit_period_s: null }));
-  const [isPrimary, setIsPrimary] = useState(false);
-  const [isFallback, setIsFallback] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,8 +55,6 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
       label: label.trim() || null,
       workers_count: workersCount,
       ...rateLimit,
-      is_primary: isPrimary,
-      is_fallback: isFallback,
     });
 
   const addTypedKey = async (typed: NewKey) => {
@@ -167,15 +163,9 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
               <RateLimitFields draft={rateDraft} onChange={setRateDraft} />
             </div>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
-              <span>Provider primaire</span>
-            </label>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-              <input type="checkbox" checked={isFallback} onChange={(e) => setIsFallback(e.target.checked)} />
-              <span>Activer en fallback</span>
-            </label>
+            <p style={{ margin: '0 0 16px', fontSize: 13, color: '#6b7280' }}>
+              La clé prend la dernière place ; les flèches de la liste changent l’ordre.
+            </p>
           </>
         )}
 

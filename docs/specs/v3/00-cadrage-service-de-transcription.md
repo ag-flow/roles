@@ -205,6 +205,10 @@ existant cesse d'être accessoire et devient central.
 > quitte plus le backend. Les décisions 11 et 12 n'ont donc plus d'objet. Le plafond mensuel d'une
 > clé est appliqué (dépassable d'une vidéo au plus), comme son rythme de lancement (N vidéos par période, réglable), son « nombre de workers » borne les transcriptions simultanées, et un
 > redémarrage reprend la demande en cours sans la repayer. Suppose **un seul backend**.
+> Deepgram et OpenAI Whisper s'y ajoutent le même jour, avec un **ordre de priorité** entre clés : la
+> suivante ne sert que si les précédentes sont complètes. Ces deux services rendent le texte dans leur
+> réponse : interrompue par un redémarrage, une demande est refaite et payée de nouveau. OpenAI arrête
+> `whisper-1` le 26 février 2027.
 > L'ancien conteneur `docker/transcription-worker` reste dans le dépôt, sans être lancé.
 
 Ordre de grandeur, pour mémoire : une chaîne de trois cents vidéos d'une heure coûte **~108 $**

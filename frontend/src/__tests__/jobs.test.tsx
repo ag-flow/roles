@@ -277,9 +277,9 @@ describe('Travaux', () => {
   });
 
   it.each([
-    [[], /Aucune clé AssemblyAI enregistrée/],
-    [[{ ...KEY, provider: 'deepgram' }], /Aucune clé AssemblyAI enregistrée/],
-    [[{ ...KEY, status: 'invalid' }], /clé AssemblyAI est refusée/],
+    [[], /Aucune clé de transcription utilisable/],
+    [[{ ...KEY, provider: 'speechmatics' }], /Aucune clé de transcription utilisable/],
+    [[{ ...KEY, status: 'invalid' }], /clés de transcription sont refusées/],
     [[{ ...KEY, status: 'exhausted' }], /plus de crédit/],
     [[{ ...KEY, monthly_cap_usd: 5, current_month_spend_usd: 5 }], /plafond mensuel/],
   ])('prévient qu’aucune clé ne peut servir (%#)', async (saved, message) => {

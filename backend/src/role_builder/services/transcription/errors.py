@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 
-class TranscriptionFailedError(Exception):
+class ProviderError(Exception):
+    """Base des erreurs ci-dessous."""
+
+    # Déjà facturé par le service alors qu'aucun transcript n'en sortira.
+    billed_usd: float = 0.0
+
+
+class TranscriptionFailedError(ProviderError):
     """Cette vidéo ne sera pas transcrite : réessayer donnerait la même réponse."""
 
 
-class ProviderUnavailableError(Exception):
+class ProviderUnavailableError(ProviderError):
     """Panne passagère : à réessayer plus tard."""
 
 
@@ -19,7 +26,7 @@ class KeyUnreadableError(Exception):
     """La clé ne peut pas être lue pour l'instant : la vidéo attend, sans limite d'essais."""
 
 
-class KeyRefusedError(Exception):
+class KeyRefusedError(ProviderError):
     """La clé est refusée : la vidéo attend que la personne la remplace."""
 
 

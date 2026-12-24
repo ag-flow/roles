@@ -36,6 +36,7 @@ export interface UserCredential extends RateLimit {
   status: CredentialStatus;
   last_validated_at: string | null;
   expires_at: string | null;
+  paused_until: string | null;
   created_at: string;
 }
 
@@ -58,8 +59,7 @@ export interface TranscriptionKey {
   provider: TranscriptionProvider;
   label: string | null;
   status: TranscriptionKeyStatus;
-  is_primary: boolean;
-  is_fallback: boolean;
+  priority: number;
   workers_count: number;
   rate_limit_jobs: number | null;
   rate_limit_period_s: number | null;

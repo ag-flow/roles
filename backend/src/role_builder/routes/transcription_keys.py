@@ -3,6 +3,7 @@
 Routes :
 - GET    /api/transcription-keys
 - POST   /api/transcription-keys
+- PUT    /api/transcription-keys/order
 - PATCH  /api/transcription-keys/{key_id}
 - POST   /api/transcription-keys/{key_id}/test
 - PATCH  /api/transcription-keys/{key_id}/quota
@@ -30,6 +31,7 @@ from role_builder.db_helpers import transcription_keys as keys_helper
 from role_builder.routes.secret_selection import resolve_selected_secret
 from role_builder.schemas.transcription_keys import (
     CreateTranscriptionKeyRequest,
+    SetOrderRequest,
     TestKeyResponse,
     TranscriptionKeyOut,
     UpdateQuotaRequest,
@@ -124,8 +126,6 @@ async def create_key_endpoint(
         label=request.label,
         secret_id=request.secret_id,
         workers_count=request.workers_count,
-        is_primary=request.is_primary,
-        is_fallback=request.is_fallback,
         rate_limit_jobs=request.rate_limit_jobs,
         rate_limit_period_s=request.rate_limit_period_s,
         pool=db_pool.pool,
@@ -154,13 +154,26 @@ async def create_key_endpoint(
     return TranscriptionKeyOut(**row)
 
 
+@router.put("/transcription-keys/order", response_model=list[TranscriptionKeyOut])
+async def set_order_endpoint(
+    request: SetOrderRequest,
+    user: CurrentUser = Depends(get_current_user),
+) -> list[TranscriptionKeyOut]:
+    """Change l'ordre d'usage : une clé ne sert que si les précédentes sont complètes."""
+    if not await keys_helper.db_set_order(request.key_ids, user_id=user.user_id, pool=db_pool.pool):
+        raise HTTPException(status_code=409, detail="la liste des clés a changé, rechargez la page")
+    log.info("transcription_keys.order_changed", user_id=str(user.user_id))
+    rows = await keys_helper.list_keys_for_user(user.user_id, pool=db_pool.pool)
+    return [TranscriptionKeyOut(**r) for r in rows]
+
+
 @router.patch("/transcription-keys/{key_id}", response_model=TranscriptionKeyOut)
 async def update_key_endpoint(
     key_id: UUID,
     request: UpdateTranscriptionKeyRequest,
     user: CurrentUser = Depends(get_current_user),
 ) -> TranscriptionKeyOut:
-    """Met à jour les settings d'une clé (workers_count, rythme, is_primary, is_fallback)."""
+    """Met à jour les settings d'une clé (workers_count, rythme)."""
     existing = await keys_helper.get_key(key_id, user_id=user.user_id, pool=db_pool.pool)
     if existing is None:
         raise HTTPException(status_code=404, detail="key not found")
@@ -176,7 +189,7 @@ async def update_key_endpoint(
     update_kwargs = request.model_dump(exclude_none=True, exclude=rate_limit)
     if update_kwargs:
         await keys_helper.update_key_settings(key_id, pool=db_pool.pool, **update_kwargs)
-        if "is_primary" in update_kwargs or "workers_count" in update_kwargs:
+        if "workers_count" in update_kwargs:
             await _trigger_worker_provisioning(user.user_id)
 
     row = await keys_helper.get_key(key_id, user_id=user.user_id, pool=db_pool.pool)

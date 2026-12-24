@@ -24,8 +24,6 @@ def _make_key_row(
     monthly_cap_usd: float | None = 100.0,
     current_month_spend_usd: float = 0.0,
     current_balance_usd: float | None = 50.0,
-    is_primary: bool = False,
-    is_fallback: bool = False,
     workers_count: int = 1,
 ) -> dict[str, Any]:
     """Construit un dict simulant une ligne de user_transcription_keys."""
@@ -39,8 +37,7 @@ def _make_key_row(
         "label": "Ma clé Deepgram",
         "secret_id": uuid4(),
         "status": status,
-        "is_primary": is_primary,
-        "is_fallback": is_fallback,
+        "priority": 1,
         "workers_count": workers_count,
         "rate_limit_jobs": None,
         "rate_limit_period_s": None,
@@ -63,9 +60,7 @@ class _FakeSecretStore:
     async def read_value(self, secret: dict[str, Any], *, pool: Any) -> str | None:
         return self._secret_value
 
-    async def read_secret_by_id(
-        self, *, secret_id: UUID, user_id: UUID, pool: Any
-    ) -> str | None:
+    async def read_secret_by_id(self, *, secret_id: UUID, user_id: UUID, pool: Any) -> str | None:
         return self._secret_value
 
 
@@ -166,8 +161,6 @@ def test_create_key_returns_201_and_dto(
             "secret_id": str(secret_id),
             "label": "Ma clé Deepgram",
             "workers_count": 1,
-            "is_primary": False,
-            "is_fallback": False,
         },
     )
     assert resp.status_code == 201, resp.text
@@ -294,8 +287,6 @@ def test_update_key_workers_count(
     )
     assert resp.status_code == 200, resp.text
     assert calls.get("workers_count") == 3
-    assert "is_primary" not in calls
-    assert "is_fallback" not in calls
 
 
 # ---------------------------------------------------------------------------
@@ -637,3 +628,43 @@ def test_incomplete_or_absurd_rate_limit_is_refused(
     path = "/api/transcription-keys"
     assert client.patch(f"{path}/{uuid4()}", json=body).status_code == 422
     assert client.post(path, json={"secret_id": str(uuid4()), **body}).status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# PUT /transcription-keys/order
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("accepted", "status"), [(True, 200), (False, 409)])
+def test_set_order(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, accepted: bool, status: int
+) -> None:
+    from role_builder.routes import transcription_keys as route
+
+    rows = [_make_key_row(), _make_key_row()]
+    ids = [row["id"] for row in rows]
+    calls: list[tuple[list[UUID], UUID]] = []
+
+    async def fake_order(key_ids: list[UUID], *, user_id: UUID, pool: Any) -> bool:
+        calls.append((key_ids, user_id))
+        return accepted
+
+    async def fake_list(user_id: UUID, *, pool: Any) -> list[dict[str, Any]]:
+        return rows
+
+    monkeypatch.setattr(route.keys_helper, "db_set_order", fake_order)
+    monkeypatch.setattr(route.keys_helper, "list_keys_for_user", fake_list)
+
+    resp = client.put(
+        "/api/transcription-keys/order", json={"key_ids": [str(key_id) for key_id in ids]}
+    )
+
+    assert resp.status_code == status, resp.text
+    assert calls == [(ids, _FIXED_USER_ID)]
+    if accepted:
+        assert [key["id"] for key in resp.json()] == [str(key_id) for key_id in ids]
+
+
+def test_former_primary_flag_is_refused(client: TestClient) -> None:
+    resp = client.patch(f"/api/transcription-keys/{uuid4()}", json={"is_primary": True})
+    assert resp.status_code == 422

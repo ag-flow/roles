@@ -12,19 +12,15 @@ interface Props {
 
 export function KeySettings({ keyData, onChanged }: Props) {
   const [workersCount, setWorkersCount] = useState(keyData.workers_count);
-  const [isPrimary, setIsPrimary] = useState(keyData.is_primary);
-  const [isFallback, setIsFallback] = useState(keyData.is_fallback);
   const [saving, setSaving] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Sync state si la prop change (mutate de SWR)
   useEffect(() => {
     setWorkersCount(keyData.workers_count);
-    setIsPrimary(keyData.is_primary);
-    setIsFallback(keyData.is_fallback);
-  }, [keyData.workers_count, keyData.is_primary, keyData.is_fallback]);
+  }, [keyData.workers_count]);
 
-  const persist = async (next: { workers_count?: number; is_primary?: boolean; is_fallback?: boolean }) => {
+  const persist = async (next: { workers_count: number }) => {
     setSaving(true);
     try {
       await updateKey(keyData.id, next);
@@ -69,32 +65,6 @@ export function KeySettings({ keyData, onChanged }: Props) {
           await onChanged();
         }}
       />
-
-      <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <input
-          type="checkbox"
-          checked={isPrimary}
-          onChange={async (e) => {
-            const checked = e.target.checked;
-            setIsPrimary(checked);
-            await persist({ is_primary: checked });
-          }}
-        />
-        <span>Provider primaire</span>
-      </label>
-
-      <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <input
-          type="checkbox"
-          checked={isFallback}
-          onChange={async (e) => {
-            const checked = e.target.checked;
-            setIsFallback(checked);
-            await persist({ is_fallback: checked });
-          }}
-        />
-        <span>Activer en fallback</span>
-      </label>
     </div>
   );
 }
