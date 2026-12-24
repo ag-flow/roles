@@ -1,4 +1,5 @@
 import type { Job, JobStatus, JobVideo, VideoStatus, VideoStep } from '@/lib/api/jobs';
+import { SECRET_TYPE_LABELS } from '@/lib/api/secrets';
 
 export const REFRESH_MS = 5000;
 
@@ -50,7 +51,12 @@ export function hasPace(job: Job): boolean {
 }
 
 export function describeVideo(video: JobVideo): string {
-  if (video.status === 'succeeded') return 'Transcription prête';
+  if (video.status === 'succeeded') {
+    const service = video.transcribed_by;
+    if (!service) return 'Transcription prête';
+    const labels: Record<string, string> = SECRET_TYPE_LABELS;
+    return `Transcrite par ${labels[service] ?? service}`;
+  }
   if (video.status === 'failed') return describeFailure(video.error);
   return STEP_LABELS[video.step ?? 'waiting'];
 }

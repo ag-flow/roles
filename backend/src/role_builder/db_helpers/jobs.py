@@ -75,11 +75,21 @@ async def db_list_videos(source_id: UUID, *, pool: asyncpg.Pool) -> list[dict[st
     # la file qui sait s'il a commencé.
     rows = await pool.fetch(
         """
+        WITH transcribed AS (
+            -- Le job plutôt que le transcript : il reste après l'expiration du texte.
+            SELECT DISTINCT ON (t.source_item_id) t.source_item_id, t.provider_used
+            FROM transcription_jobs t
+            JOIN source_items i ON i.id = t.source_item_id
+            WHERE i.source_id = $1 AND t.status = 'done'
+            ORDER BY t.source_item_id, t.completed_at DESC
+        )
         SELECT i.id, i.url, i.title, i.duration_s, i.status, i.error,
                EXISTS (SELECT 1 FROM scraping_jobs j
                         WHERE j.source_item_id = i.id AND j.command = 'download'
-                          AND j.status = 'processing') AS downloading
+                          AND j.status = 'processing') AS downloading,
+               t.provider_used AS transcribed_by
         FROM source_items i
+        LEFT JOIN transcribed t ON t.source_item_id = i.id
         WHERE i.source_id = $1
         ORDER BY i.published_at DESC NULLS LAST, i.id
         """,

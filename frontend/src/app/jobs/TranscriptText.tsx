@@ -19,6 +19,7 @@ export function TranscriptText({ videoId }: { videoId: string }) {
       {data.expires_at && (
         <p style={{ margin: '8px 0 0', fontSize: 12, color: '#6b7280' }}>
           Disponible jusqu’au {new Date(data.expires_at).toLocaleDateString('fr-FR')}
+          {data.result?.model && ` · Modèle ${data.result.model}`}
         </p>
       )}
     </div>

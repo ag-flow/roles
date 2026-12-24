@@ -92,6 +92,8 @@ class JobVideo(BaseModel):
     status: VideoStatus
     step: VideoStep | None
     error: str | None
+    # Service qui a produit le texte ; None tant que la vidéo n'est pas transcrite.
+    transcribed_by: str | None = None
 
 
 class JobDetail(Job):

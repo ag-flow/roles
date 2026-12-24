@@ -160,7 +160,13 @@ def _status(row: dict[str, Any]) -> tuple[JobStatus, str | None]:
 def _video(row: dict[str, Any], *, abandoned: str | None) -> JobVideo:
     common = {key: row[key] for key in ("id", "url", "title", "duration_s")}
     if row["status"] == "transcribed":
-        return JobVideo(**common, status="succeeded", step=None, error=None)
+        return JobVideo(
+            **common,
+            status="succeeded",
+            step=None,
+            error=None,
+            transcribed_by=row["transcribed_by"],
+        )
     if row["status"] == "failed":
         return JobVideo(**common, status="failed", step=None, error=row["error"])
     if abandoned:

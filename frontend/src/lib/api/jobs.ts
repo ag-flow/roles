@@ -26,6 +26,8 @@ export interface JobVideo {
   status: VideoStatus;
   step: VideoStep | null;
   error: string | null;
+  /** Service qui a produit le texte ; null tant que la vidéo n'est pas transcrite. */
+  transcribed_by: string | null;
 }
 
 export interface JobDetail extends Job {
@@ -34,7 +36,7 @@ export interface JobDetail extends Job {
 
 export interface VideoResult {
   status: VideoStatus;
-  result: { segments: { text: string }[] } | null;
+  result: { segments: { text: string }[]; model?: string } | null;
   expires_at: string | null;
 }
 

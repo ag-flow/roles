@@ -116,6 +116,7 @@ async def test_video_follows_its_steps(
         "status": "succeeded",
         "step": None,
         "error": None,
+        "transcribed_by": None,
     }
 
 
@@ -367,3 +368,29 @@ async def test_retry_ignores_the_job_of_someone_else(
 
     assert (await client.post(f"/api/jobs/{job_id}/retry")).status_code == 404
     assert await pool.fetchval("SELECT status FROM acquisition_requests") == "failed"
+
+
+async def test_transcribed_video_names_the_service_that_did_it(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    job_id = (await _submit(client, CHANNEL))["id"]
+    await _discover(pool, 2)
+    # Une première tentative, par un autre service, n'a rien donné.
+    attempts = [("failed", "deepgram", 3), ("done", "assemblyai", 2), ("done", "openai-whisper", 1)]
+    for status, provider, day in attempts:
+        await pool.execute(
+            "INSERT INTO transcription_jobs (source_item_id, tenant_id, audio_path, "
+            "worker_pool_id, status, provider_used, completed_at) "
+            "SELECT id, tenant_id, 'x', 'shared_default', $1, $2, make_date(2031, 1, $3) "
+            "FROM source_items WHERE platform_item_id = 'v0'",
+            status,
+            provider,
+            day,
+        )
+    await _set(pool, "v0", "transcribed")
+
+    videos = {v["title"]: v for v in (await _read(client, job_id))["videos"]}
+
+    assert len(videos) == 2
+    assert videos["T0"]["transcribed_by"] == "assemblyai"
+    assert videos["T1"]["transcribed_by"] is None

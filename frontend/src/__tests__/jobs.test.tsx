@@ -12,7 +12,7 @@ const JOB: Job = {
 };
 const VIDEO = {
   id: 'v1', url: 'https://youtu.be/v1', title: 'Première', duration_s: 60,
-  status: 'in_progress', step: 'audio_ready', error: null,
+  status: 'in_progress', step: 'audio_ready', error: null, transcribed_by: null,
 };
 const calls: { method: string; url: string; body: unknown }[] = [];
 let jobs: Job[] = [];
@@ -52,7 +52,7 @@ beforeEach(() => {
     }
     if (url === '/api/transcription-keys') return Response.json(keys);
     if (url === '/api/results/v1') {
-      return Response.json({ status: 'succeeded', result: { segments }, expires_at: '2027-01-23T10:00:00Z' });
+      return Response.json({ status: 'succeeded', result: { segments, model: 'universal-3-pro' }, expires_at: '2027-01-23T10:00:00Z' });
     }
     if (url === '/api/jobs') return Response.json(jobs);
     return Response.json({ ...jobs.find((j) => url.endsWith(j.id)), videos });
@@ -252,6 +252,17 @@ describe('Travaux', () => {
 
     expect(await screen.findByText('Bonjour à tous. Bienvenue.')).toBeInTheDocument();
     expect(screen.getByText(/Disponible jusqu’au 23\/01\/2027/)).toBeInTheDocument();
+  });
+
+  it('nomme le service qui a transcrit la vidéo, et son modèle dans le texte', async () => {
+    jobs = [{ ...JOB, status: 'succeeded' }];
+    videos = [{ ...VIDEO, status: 'succeeded', step: null, transcribed_by: 'assemblyai' }];
+    open();
+    expect(await screen.findByText('Transcrite par AssemblyAI')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lire le texte' }));
+
+    expect(await screen.findByText(/Modèle universal-3-pro/)).toBeInTheDocument();
   });
 
   it('dit qu’une vidéo transcrite ne contient aucune parole', async () => {
