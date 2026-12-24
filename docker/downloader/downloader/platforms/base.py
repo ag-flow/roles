@@ -14,6 +14,8 @@ class Platform:
     # Extracteurs yt-dlp autorisés. Sans cette liste, l'extracteur générique
     # suivrait une redirection vers n'importe quelle adresse, réseau interne compris.
     extractors: str
+    # Champs de yt-dlp qui nomment le compte auteur, du plus sûr au moins sûr.
+    creator_fields: tuple[str, ...]
     # Sélection du format sonore (option -f de yt-dlp).
     audio_format: str = "ba/b"
     # Options yt-dlp propres à la liste des vidéos d'une chaîne.

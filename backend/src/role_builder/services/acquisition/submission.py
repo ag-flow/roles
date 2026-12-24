@@ -14,6 +14,7 @@ from uuid import UUID
 
 import asyncpg
 
+from role_builder.creators import creator_from_url
 from role_builder.db_helpers import credentials as credentials_helper
 from role_builder.db_helpers import scraping_jobs as scraping_jobs_helper
 from role_builder.db_helpers import sources as sources_helper
@@ -62,6 +63,7 @@ async def submit_acquisition(
         source_type=infer_source_type(resolved_platform, url),
         url=url,
         credentials_id=credentials_id,
+        creator=creator_from_url(resolved_platform, url),
         pool=pool,
     )
 

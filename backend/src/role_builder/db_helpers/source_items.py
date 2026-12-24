@@ -12,18 +12,21 @@ from uuid import UUID
 
 import asyncpg
 
+from role_builder.creators import normalize_creator
+
 # De la plus récente à la plus ancienne, pour une table nommée `i`. Sans date, l'ordre
 # de la plateforme, qui est celui-là. Sert à l'affichage comme à la file.
 VIDEO_ORDER = "i.published_at DESC NULLS LAST, i.list_rank NULLS LAST, i.id"
 
-# Une vidéo déjà connue ne change que de place : la liste complète, reçue en dernier,
-# corrige les places données aux vidéos montrées pendant la recherche.
+# Une vidéo déjà connue ne change que de place et de producteur : la liste complète, reçue
+# en dernier, corrige ce qui a été montré pendant la recherche.
 _INSERT_SQL = """
     INSERT INTO source_items
         (source_id, tenant_id, platform_item_id, title, duration_s,
-         published_at, thumbnail_url, status, description_excerpt, tags, url, list_rank)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-    ON CONFLICT (source_id, platform_item_id) DO UPDATE SET list_rank = EXCLUDED.list_rank
+         published_at, thumbnail_url, status, description_excerpt, tags, url, list_rank, creator)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    ON CONFLICT (source_id, platform_item_id) DO UPDATE SET
+        list_rank = EXCLUDED.list_rank, creator = COALESCE(EXCLUDED.creator, source_items.creator)
 """
 
 
@@ -38,7 +41,7 @@ async def insert_source_items_bulk(
 
     Items keys: id (=> platform_item_id), url, title, duration_s,
     published_at, thumbnail_url, description_excerpt (optionnel),
-    tags (optionnel, list[str]). Status forced to 'pending_download'.
+    tags (optionnel, list[str]), creator (optionnel). Status forced to 'pending_download'.
     Idempotent. L'ordre de `items` est gardé (`list_rank`).
     """
     if not items:
@@ -58,6 +61,7 @@ async def insert_source_items_bulk(
             item.get("tags"),
             item.get("url"),
             rank,
+            normalize_creator(item.get("creator")),
         )
         for rank, item in enumerate(items)
     ]

@@ -61,11 +61,16 @@ async def _refusal(session: ClientSession, tool: str, **arguments: Any) -> str:
     return result.content[0].text  # type: ignore[union-attr]
 
 
-async def test_only_two_tools_are_offered(client: httpx.AsyncClient, pool: asyncpg.Pool) -> None:
+async def test_only_these_tools_are_offered(client: httpx.AsyncClient, pool: asyncpg.Pool) -> None:
     async with _session(client) as session:
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
 
-    assert set(tools) == {"roles__submit_job", "roles__get_result"}
+    assert set(tools) == {
+        "roles__submit_job",
+        "roles__get_result",
+        "roles__list_videos",
+        "roles__get_results",
+    }
     assert set(tools["roles__submit_job"].inputSchema["properties"]) == {"url"}
     assert set(tools["roles__get_result"].inputSchema["properties"]) == {"id", "offset"}
 

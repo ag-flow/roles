@@ -4,4 +4,6 @@ from __future__ import annotations
 
 from downloader.platforms.base import Platform
 
-PLATFORM = Platform(hosts=("instagram.com",), extractors="instagram.*")
+PLATFORM = Platform(
+    hosts=("instagram.com",), extractors="instagram.*", creator_fields=("channel",)
+)

@@ -10,12 +10,13 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
-from role_builder.mcp_server import tools
+from role_builder.mcp_server import library_tools, tools
 
 _INSTRUCTIONS = (
     "Transcrit des vidéos YouTube, Instagram et TikTok. Envoyer un lien avec "
-    "roles__submit_job, puis lire roles__get_result avec l'id rendu : d'abord celui du "
-    "travail, pour connaître ses vidéos, puis celui de chaque vidéo, pour son texte. "
+    "roles__submit_job et le suivre par son id avec roles__get_result. Retrouver toutes les "
+    "vidéos déjà envoyées, leur état et leur clé avec roles__list_videos, puis lire les textes "
+    "de plusieurs clés à la fois avec roles__get_results. "
     "Une transcription prend plusieurs minutes, une chaîne entière plusieurs jours."
 )
 
@@ -37,6 +38,8 @@ def build_mcp() -> FastMCP:
     )
     server.add_tool(tools.submit_job, name="roles__submit_job")
     server.add_tool(tools.get_result, name="roles__get_result")
+    server.add_tool(library_tools.list_videos, name="roles__list_videos")
+    server.add_tool(library_tools.get_results, name="roles__get_results")
     return server
 
 

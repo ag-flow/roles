@@ -63,7 +63,7 @@ Réponse `200`, `application/x-ndjson`, un événement par ligne :
 {"type": "started", "task_id": "..."}
 {"type": "progress", "item_id": "...", "phase": "running"}
 {"type": "found", "items": [{"id": "...", "url": "..."}]}
-{"type": "discovered", "total": 2, "items": [{"id": "...", "url": "...", "title": "...", "duration_s": 812, "published_at": "...", "thumbnail_url": "..."}]}
+{"type": "discovered", "total": 2, "items": [{"id": "...", "url": "...", "title": "...", "duration_s": 812, "published_at": "...", "thumbnail_url": "...", "creator": "clea_ux"}]}
 {"type": "item_done", "item_id": "...", "audio_path": "...", "metadata": {"size_bytes": 14523412, "format": "mp3"}}
 {"type": "item_failed", "item_id": "...", "error": "cette vidéo n'a pas de son"}
 {"type": "error", "error": "..."}

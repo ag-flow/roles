@@ -15,6 +15,7 @@ async def insert_source(
     source_type: str,
     url: str,
     credentials_id: UUID | None = None,
+    creator: str | None = None,
     pool: asyncpg.Pool,
 ) -> UUID:
     """Insert a new row into `sources`. Status defaults to 'pending_discovery'.
@@ -24,13 +25,13 @@ async def insert_source(
     """
     query = """
         INSERT INTO sources
-            (tenant_id, platform, source_type, url, credentials_id)
-        VALUES ($1, $2, $3, $4, $5)
+            (tenant_id, platform, source_type, url, credentials_id, creator)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id
     """
     async with pool.acquire() as conn:
         new_id = await conn.fetchval(
-            query, tenant_id, platform, source_type, url, credentials_id
+            query, tenant_id, platform, source_type, url, credentials_id, creator
         )
     return new_id  # type: ignore[no-any-return]
 

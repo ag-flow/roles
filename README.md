@@ -9,7 +9,7 @@ pas la notion de rôle.
 
 Trois façons d'envoyer un travail et de lire son résultat : la page « Travaux », l'API REST
 (`POST /api/jobs`, `GET /api/jobs/{id}`, `GET /api/results/{id}`) et le MCP (`roles__submit_job`,
-`roles__get_result`). Les deux dernières prennent une clé d'API personnelle :
+`roles__get_result`, `roles__list_videos`, `roles__get_results`). Les deux dernières prennent une clé d'API personnelle :
 `docs/operations/api-rest.md`.
 
 > **Refonte V2 (2026-07-04)** — le pipeline de synthèse (5 étages, Mistral), l'export ag.flow,

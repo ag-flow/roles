@@ -1,4 +1,4 @@
-"""Les deux outils MCP, au nom de la personne dont la clé est présentée."""
+"""Envoyer un lien et suivre un travail, au nom de la personne dont la clé est présentée."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ PAGE_SIZE = 100
 MCPContext = Context[Any, Any, Any]
 
 
-def _caller(ctx: MCPContext) -> CurrentUser:
+def caller_of(ctx: MCPContext) -> CurrentUser:
     # Posé par MCPAuthMiddleware ; son absence doit échouer, pas donner un accès.
     caller: CurrentUser = ctx.request_context.request.state.caller
     return caller
@@ -43,7 +43,7 @@ async def submit_job(
     roles__get_result. Une chaîne est prise en entier, une vidéo toutes les 5 minutes, et
     chaque transcription est payée par la clé de la personne.
     """
-    caller = _caller(ctx)
+    caller = caller_of(ctx)
     try:
         job = await jobs.submit_job(
             SubmitJobRequest(url=url).url,
@@ -71,7 +71,7 @@ async def get_result(
     liste s'allonge encore. Pour une vidéo : son `status` et,
     une fois `succeeded`, son texte dans `result.segments`, lisible jusqu'à `expires_at`.
     """
-    caller = _caller(ctx)
+    caller = caller_of(ctx)
     try:
         job = await jobs.get_job(id, user_id=caller.user_id, pool=db_pool.pool)
     except AcquisitionError:

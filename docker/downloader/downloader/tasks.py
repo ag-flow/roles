@@ -12,6 +12,7 @@ import shutil
 import tempfile
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ import structlog
 from downloader import instagram_account
 from downloader.models import TaskRequest
 from downloader.platforms import PLATFORMS
+from downloader.platforms.base import Platform
 from downloader.runner import (
     CookiesError,
     OnLine,
@@ -135,6 +137,7 @@ async def _discover(request: TaskRequest) -> AsyncIterator[Event]:
         async for event in _discover_instagram_account(request, name):
             yield event
         return
+    platform = PLATFORMS[request.platform]
     args = [
         "--flat-playlist",
         # Une vidéo ouverte depuis une playlist porte l'adresse des deux : sans
@@ -143,15 +146,16 @@ async def _discover(request: TaskRequest) -> AsyncIterator[Event]:
         "--dump-json",
         # Écrit chaque vidéo dès qu'elle est lue, sans attendre la fin de la liste.
         "--lazy-playlist",
-        *PLATFORMS[request.platform].listing_options,
+        *platform.listing_options,
     ]
-    async for step in _yt_dlp(request, args, _parse_items):
+    parse = partial(_parse_items, platform=platform)
+    async for step in _yt_dlp(request, args, parse):
         if not isinstance(step, Result):
             yield step
         elif step.returncode != 0:
             yield {"type": "error", "error": step.reason}
         else:
-            yield _discovered(_parse_items(step.stdout))
+            yield _discovered(parse(step.stdout))
 
 
 async def _discover_instagram_account(request: TaskRequest, name: str) -> AsyncIterator[Event]:
@@ -181,7 +185,7 @@ def _discovered(items: list[Event]) -> Event:
     return {"type": "discovered", "total": len(items), "items": items}
 
 
-def _parse_items(stdout: str) -> list[Event]:
+def _parse_items(stdout: str, *, platform: Platform) -> list[Event]:
     items = []
     for line in stdout.splitlines():
         try:
@@ -200,6 +204,7 @@ def _parse_items(stdout: str) -> list[Event]:
                 "duration_s": int(duration) if duration is not None else None,
                 "published_at": _iso_date(entry.get("upload_date")),
                 "thumbnail_url": entry.get("thumbnail"),
+                "creator": next(filter(None, map(entry.get, platform.creator_fields)), None),
             }
         )
     return items
