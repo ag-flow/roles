@@ -40,8 +40,14 @@ def _require_local_auth() -> None:
 router = APIRouter(dependencies=[Depends(_require_local_auth)])
 
 
-def _throttle_delay(username: str) -> float:
-    count = _failed_attempts.get(username, 0)
+def _attempts_key(username: str) -> str:
+    # Le compte se retrouve sans égard à la casse : compter chaque graphie à part
+    # rendrait des essais sans délai à qui change une majuscule.
+    return username.strip().lower()
+
+
+def _throttle_delay(attempts_key: str) -> float:
+    count = _failed_attempts.get(attempts_key, 0)
     if count < _THROTTLE_AFTER:
         return 0.0
     return min(_BASE_DELAY_S * 2 ** (count - _THROTTLE_AFTER), _MAX_DELAY_S)
@@ -107,13 +113,14 @@ async def local_login(body: LocalLoginRequest) -> LocalLoginResponse:
     account = await accounts.authenticate(body.username, body.password, pool=db_pool.pool)
     if account is None:
         # Délai croissant AVANT la réponse : freine le brute-force à haut débit.
-        await asyncio.sleep(_throttle_delay(body.username))
-        _failed_attempts[body.username] = _failed_attempts.get(body.username, 0) + 1
+        attempts_key = _attempts_key(body.username)
+        await asyncio.sleep(_throttle_delay(attempts_key))
+        _failed_attempts[attempts_key] = _failed_attempts.get(attempts_key, 0) + 1
         log.warning("local_admin.login_failed", username=body.username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid credentials",
         )
-    _failed_attempts.pop(body.username, None)  # reset sur succès
+    _failed_attempts.pop(_attempts_key(body.username), None)  # reset sur succès
     log.info("local_admin.login_succeeded", username=account.username)
     return _token_response(account)

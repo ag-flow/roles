@@ -259,7 +259,7 @@ unset -f _env_needs_generation
 # version antérieure bloquerait son démarrage hors compose. On journalise les
 # NOMS, jamais les valeurs — certaines sont des secrets.
 _env_drop_obsolete() {
-    local pattern='^(MINIO_[A-Z_]+|DEPOSIT_[A-Z_]+|STUB_DEPOSIT_DIR|SCRAPER_IMAGE_TAG|DISABLE_DEPOSIT_WORKER|LOCAL_ADMIN_(ENABLED|USER|PASSWORD|EMAIL))='
+    local pattern='^(MINIO_[A-Z_]+|DEPOSIT_[A-Z_]+|STUB_DEPOSIT_DIR|SCRAPER_IMAGE_TAG|DISABLE_DEPOSIT_WORKER|MCP_AUTH_TOKEN|LOCAL_ADMIN_(ENABLED|USER|PASSWORD|EMAIL))='
     local names
     names="$(grep -oE "$pattern" "$ENV_FILE" | tr -d '=' | tr '\n' ' ' || true)"
     [ -z "$names" ] && return 0

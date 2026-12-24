@@ -98,7 +98,8 @@ La soumission et la consommation existent **en MCP et en API REST**.
 **Livré le 2026-12-24 pour REST** : `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{id}`, avec
 des clés d'API personnelles. Deux points ouverts sont tranchés pour REST : la réponse a **une seule
 forme** (une liste de vidéos, d'un seul élément pour un lien de vidéo), et l'appelant est une
-**personne**, là où le MCP garde un jeton partagé. Écart avec la décision 2 : la liste porte aussi
+**personne**. Livré le même jour pour le MCP, avec les mêmes clés : `roles__submit_job` et
+`roles__get_result` remplacent les huit outils V2, et le jeton partagé disparaît. Écart avec la décision 2 : la liste porte aussi
 l'avancement de chaque vidéo, pour l'écran de suivi. Le webhook n'est pas fait.
 
 ### 9. docflow sort du flux de livraison
@@ -314,7 +315,7 @@ La réponse change tout ce qui vient ensuite, y compris le sort des trois epics 
 | **Le veilleur** | après combien de temps un travail pris est-il déclaré mort, et le rejoue-t-on ou l'échoue-t-on ? |
 | **MCP et REST** | le même contrat exposé deux fois, ou deux surfaces distinctes ? Deux contrats à publier, deux modèles d'authentification |
 | **Le pooling polymorphe** | une seule API qui rend deux formes selon la nature de l'id est une source classique de bugs côté client : champ discriminant, ou deux routes ? |
-| ~~**Le repli quand l'utilisateur n'a pas de clé**~~ | **Réglé le 2026-12-24 : la vidéo attend une clé**, personne ne paie à sa place. Reste ouvert pour les travaux envoyés en MCP, qui n'ont pas de propriétaire : ils sont clos en échec, avec cette raison. Avant : toute transcription est payante depuis la décision 14. Le pool `shared_default` existait avec des clés admin — « pas de clés user = pas de coût ». Qui paie désormais : personne (pas de clé = pas de service), ou l'administrateur ? |
+| ~~**Le repli quand l'utilisateur n'a pas de clé**~~ | **Réglé le 2026-12-24 : la vidéo attend une clé**, personne ne paie à sa place. Réglé aussi en MCP, où un travail a désormais un propriétaire. Avant : toute transcription est payante depuis la décision 14. Le pool `shared_default` existait avec des clés admin — « pas de clés user = pas de coût ». Qui paie désormais : personne (pas de clé = pas de service), ou l'administrateur ? |
 
 ## Ce que ce cadrage ne décide pas
 

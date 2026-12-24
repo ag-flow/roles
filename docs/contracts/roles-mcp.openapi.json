@@ -2,9 +2,9 @@
   "openapi": "3.1.0",
   "info": {
     "title": "roles — service de transcription (MCP et REST)",
-    "version": "3.3.0",
+    "version": "4.0.0",
     "summary": "Contrat des tools roles__* et de l'API REST des travaux.",
-    "description": "Deux surfaces. **MCP streamable-http** : un seul endpoint HTTP (`POST /mcp`) porte le JSON-RPC MCP, et chaque tool `roles__*` est décrit ici par une paire de schémas `*Input` / `*Output` dans `components.schemas`. Ce sont CES schémas qui constituent le contrat ; le chemin HTTP n'est que le tunnel.\n\nInvariants qui ne changeront pas sans rupture annoncée :\n- `request_key` est un slug lisible et stable, clé de reprise conversationnelle ;\n- le résultat d'une vidéo se lit par id (`roles__get_result`, `GET /api/results/{item_id}`), autant de fois que voulu, jusqu'à `expires_at` ;\n- toute erreur métier est rendue **dans la réponse** sous `{\"error\": {code, message, details}}`, jamais comme erreur de transport MCP : le code d'erreur fait partie du contrat ;\n- `roles__select_items` est idempotent et cumulable.\n\nIntention d'origine des tools conservés : `docs/specs/v2/01-protocole-mcp.md`. Ce fichier décrit la forme implémentée dans `backend/src/role_builder/mcp_server/`.\n\n**Ruptures de la 3.0.0** (depuis 2.0.0) : `roles__get_corpus` supprimé, remplacé par `roles__get_result` ; `docflow_target` retiré de `roles__submit_acquisition` ; `counts.deposited` et les statuts d'item `depositing` / `deposited` retirés, `transcribed` devient l'état terminal de succès ; `deposited_kept` renommé `transcribed_kept` dans `roles__cancel_request` ; la stack restitue désormais le contenu des transcripts.\n\nDécisions : `docs/specs/v3/00-cadrage-service-de-transcription.md`.\n\n**Ajouts de la 3.1.0**, compatibles : `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{job_id}`, et les clés d'API personnelles, acceptées sur ces routes et sur `GET /api/results/{item_id}`. Un résultat dont le travail a un propriétaire n'est plus lisible en REST que par lui.\n\n**Ajout de la 3.2.0**, compatible : `POST /api/jobs/{job_id}/retry`.",
+    "description": "Deux surfaces, le même propriétaire : la **clé d'API personnelle** présentée désigne la personne, dont on ne voit que les travaux.\n\n**MCP streamable-http** (`POST /mcp`) : le chemin HTTP n'est que le tunnel, le contrat est la paire de schémas `*Input` / `*Output` de chaque outil, dans `components.schemas`. Serveur sans session ; pas de `GET`.\n- `roles__submit_job` : envoyer une vidéo ou une chaîne ;\n- `roles__get_result` : lire un travail, ou une de ses vidéos, par son id.\nUn refus est rendu en erreur d'outil MCP (`isError`), dont le texte commence par le code : `UNKNOWN_ID`, `RESULT_EXPIRED`, `INVALID_URL`, `UNSUPPORTED_PLATFORM`.\n\nCe qui ne changera pas sans rupture annoncée : le résultat d'une vidéo se lit par id, autant de fois que voulu, jusqu'à `expires_at`.\n\n**Ruptures de la 4.0.0** : le jeton partagé `MCP_AUTH_TOKEN` n'est plus accepté, il faut une clé d'API personnelle ; les huit anciens outils sont supprimés — `roles__submit_acquisition` est remplacé par `roles__submit_job`, `roles__get_result` prend `id` (et non `item_id`) et accepte aussi un travail, les six autres n'ont pas de remplaçant (relancer : `POST /api/jobs/{job_id}/retry`).\n\nDécisions : `docs/specs/v3/00-cadrage-service-de-transcription.md`.",
     "license": {
       "name": "Non-commercial + commercial",
       "identifier": "LicenseRef-roles-dual"
@@ -12,8 +12,8 @@
   },
   "servers": [
     {
-      "url": "https://wrk.yoops.org",
-      "description": "Passerelle MCP (namespace roles__*)"
+      "url": "https://roles-dev.yoops.org",
+      "description": "Site de dev : MCP, travaux et résultats"
     },
     {
       "url": "http://localhost:8000",
@@ -25,10 +25,13 @@
       "post": {
         "operationId": "mcpStreamableHttp",
         "summary": "Endpoint MCP streamable-http — porte tous les appels de tools roles__*",
-        "description": "Monté dans l'app FastAPI (`app.mount(\"/mcp\", …)`). La protection DNS-rebinding de FastMCP est désactivée : la façade est derrière la passerelle, en réseau privé, et protégée par un jeton machine. Le corps est du JSON-RPC MCP (`tools/list`, `tools/call`) — les schémas des tools sont dans `components.schemas`.",
+        "description": "Corps JSON-RPC MCP (`tools/list`, `tools/call`). Les schémas des outils sont dans `components.schemas`.",
         "security": [
           {
-            "machineToken": []
+            "apiKey": []
+          },
+          {
+            "userToken": []
           }
         ],
         "requestBody": {
@@ -54,7 +57,7 @@
             }
           },
           "401": {
-            "description": "Jeton machine absent ou invalide. Aucun repli silencieux : un Bearer présent mais faux est refusé, il n'y a pas de mode anonyme quand le jeton est configuré.",
+            "description": "Clé absente, inconnue ou supprimée.",
             "headers": {
               "WWW-Authenticate": {
                 "schema": {
@@ -459,15 +462,74 @@
           }
         }
       }
+    },
+    "/api/jobs/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancelJob",
+        "summary": "Arrêter un travail",
+        "description": "Plus rien n'est téléchargé ni transcrit, sauf ce qui a déjà démarré. Les textes déjà obtenus restent lisibles. Définitif : pour reprendre, envoyer de nouveau le lien.",
+        "security": [
+          {
+            "apiKey": []
+          },
+          {
+            "userToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Travail arrêté : `failed`, `CANCELLED`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Clé ou jeton absent, inconnu ou supprimé."
+          },
+          "404": {
+            "description": "UNKNOWN_JOB — id inconnu, ou travail d'une autre personne.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessErrorDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOTHING_TO_CANCEL ou ALREADY_CANCELLED — le travail est déjà fini ou arrêté.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`job_id` n'est pas un UUID."
+          }
+        }
+      }
     }
   },
   "components": {
     "securitySchemes": {
-      "machineToken": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "Jeton machine partagé avec la passerelle (`MCP_AUTH_TOKEN`). Vide en dev/test : le middleware passe alors en pass-through."
-      },
       "userToken": {
         "type": "http",
         "scheme": "bearer",
@@ -478,39 +540,10 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "roles_…",
-        "description": "Clé d'API personnelle, créée dans « Ma stack › Clés d'API ». Acceptée sur /api/jobs et /api/results seulement ; ailleurs, 403."
+        "description": "Clé d'API personnelle, créée dans « Ma stack › Clés d'API ». Acceptée sur /mcp, /api/jobs et /api/results seulement ; ailleurs, 403."
       }
     },
     "schemas": {
-      "Error": {
-        "type": "object",
-        "description": "Enveloppe d'erreur uniforme — retournée en RÉSULTAT du tool, pas en erreur de transport.",
-        "properties": {
-          "error": {
-            "type": "object",
-            "properties": {
-              "code": {
-                "$ref": "#/components/schemas/ErrorCode"
-              },
-              "message": {
-                "type": "string"
-              },
-              "details": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "required": [
-              "code",
-              "message",
-              "details"
-            ]
-          }
-        },
-        "required": [
-          "error"
-        ]
-      },
       "ErrorCode": {
         "type": "string",
         "description": "Codes stables. Ajouter un code est compatible ; en retirer ou en changer le sens est une rupture.",
@@ -534,618 +567,6 @@
           "youtube",
           "instagram",
           "tiktok"
-        ]
-      },
-      "RequestKey": {
-        "type": "string",
-        "description": "Slug lisible identifiant une requête d'acquisition. Clé de reprise conversationnelle : stable pour la durée de vie de la requête.",
-        "examples": [
-          "yt-marie-dupont-2026-10-08"
-        ]
-      },
-      "ItemStatus": {
-        "type": "string",
-        "description": "Pipeline par item.",
-        "enum": [
-          "pending_download",
-          "downloading",
-          "audio_ready",
-          "queued_transcription",
-          "transcribing",
-          "transcribed",
-          "failed"
-        ]
-      },
-      "RequestDisplayStatus": {
-        "type": "string",
-        "description": "Statut EXPOSÉ d'une requête. `completed` et `partially_failed` sont recalculés à chaque lecture depuis l'état des items — jamais figés en base. Une requête entrée en acquisition avec 0 item sélectionné est `completed` (vide mais terminée), pour qu'un pilote ne pull pas sans fin.",
-        "enum": [
-          "discovering",
-          "discovered",
-          "acquiring",
-          "completed",
-          "partially_failed",
-          "cancelled",
-          "failed"
-        ]
-      },
-      "Counts": {
-        "type": "object",
-        "description": "Compteurs par étape. `discovered` est le total découvert ; les autres ne comptent que les items sélectionnés.",
-        "properties": {
-          "discovered": {
-            "type": "integer"
-          },
-          "selected": {
-            "type": "integer"
-          },
-          "pending": {
-            "type": "integer"
-          },
-          "downloaded": {
-            "type": "integer"
-          },
-          "transcribed": {
-            "type": "integer"
-          },
-          "failed": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "discovered",
-          "selected",
-          "pending",
-          "downloaded",
-          "transcribed",
-          "failed"
-        ]
-      },
-      "SelectionFilters": {
-        "type": "object",
-        "description": "Raccourci de sélection. Utilisé par `submit_acquisition` en `mode=auto` et par `select_items`.",
-        "properties": {
-          "max_items": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "since": {
-            "type": "string",
-            "format": "date"
-          },
-          "min_duration_s": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "max_duration_s": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "additionalProperties": false
-      },
-      "SubmitAcquisitionInput": {
-        "type": "object",
-        "description": "roles__submit_acquisition — soumet une chaîne, playlist, compte ou vidéo unique.",
-        "properties": {
-          "url": {
-            "type": "string",
-            "format": "uri"
-          },
-          "submitted_by": {
-            "type": "string",
-            "description": "Identité déclarée de l'appelant. Porte la vue multi-acteurs de list_requests."
-          },
-          "platform": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Platform"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Déduite de l'URL si omise."
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "discover_only",
-              "auto"
-            ],
-            "default": "discover_only",
-            "description": "`discover_only` découvre et s'arrête (examen par le pilote) ; `auto` sélectionne selon `filters` puis télécharge."
-          },
-          "filters": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SelectionFilters"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "url",
-          "submitted_by"
-        ]
-      },
-      "SubmitAcquisitionOutput": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "request_key": {
-                "$ref": "#/components/schemas/RequestKey"
-              },
-              "status": {
-                "type": "string",
-                "const": "discovering"
-              },
-              "platform": {
-                "$ref": "#/components/schemas/Platform"
-              },
-              "url": {
-                "type": "string",
-                "format": "uri"
-              }
-            },
-            "required": [
-              "request_key",
-              "status",
-              "platform",
-              "url"
-            ]
-          },
-          {
-            "$ref": "#/components/schemas/Error"
-          }
-        ]
-      },
-      "ListDiscoveredInput": {
-        "type": "object",
-        "description": "roles__list_discovered — liste enrichie des items découverts. Aucune thématisation : la stack ne juge pas le contenu.",
-        "properties": {
-          "request_key": {
-            "$ref": "#/components/schemas/RequestKey"
-          },
-          "cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Offset entier sous forme de chaîne, rendu par `next_cursor`."
-          },
-          "limit": {
-            "type": "integer",
-            "default": 50,
-            "minimum": 1,
-            "maximum": 200,
-            "description": "Borné à 200 côté serveur ; une valeur < 1 est refusée (INVALID_LIMIT)."
-          }
-        },
-        "required": [
-          "request_key"
-        ]
-      },
-      "ListDiscoveredOutput": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "request_key": {
-                "$ref": "#/components/schemas/RequestKey"
-              },
-              "discovery_complete": {
-                "type": "boolean",
-                "description": "false = la découverte de la source est encore en cours, la liste est partielle."
-              },
-              "items": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/DiscoveredItem"
-                }
-              },
-              "next_cursor": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "request_key",
-              "discovery_complete",
-              "items",
-              "next_cursor"
-            ]
-          },
-          {
-            "$ref": "#/components/schemas/Error"
-          }
-        ]
-      },
-      "DiscoveredItem": {
-        "type": "object",
-        "properties": {
-          "item_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "title": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "description_excerpt": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "duration_s": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "published_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "thumbnail_url": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "already_selected": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "item_id",
-          "title",
-          "description_excerpt",
-          "tags",
-          "duration_s",
-          "published_at",
-          "thumbnail_url",
-          "already_selected"
-        ]
-      },
-      "SelectItemsInput": {
-        "type": "object",
-        "description": "roles__select_items — idempotent et cumulable : rappeler avec d'autres items ajoute à la sélection. `item_ids` et `filters` sont alternatifs.",
-        "properties": {
-          "request_key": {
-            "$ref": "#/components/schemas/RequestKey"
-          },
-          "item_ids": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          "filters": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SelectionFilters"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "request_key"
-        ]
-      },
-      "SelectItemsOutput": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "selected_count": {
-                "type": "integer",
-                "description": "Items marqués sélectionnés par cet appel."
-              },
-              "queued_count": {
-                "type": "integer",
-                "description": "Items effectivement mis en file de téléchargement (un item déjà au-delà de pending_download n'est pas re-queué)."
-              }
-            },
-            "required": [
-              "selected_count",
-              "queued_count"
-            ]
-          },
-          {
-            "$ref": "#/components/schemas/Error"
-          }
-        ]
-      },
-      "RequestStatusInput": {
-        "type": "object",
-        "description": "roles__request_status — statut détaillé d'une requête.",
-        "properties": {
-          "request_key": {
-            "$ref": "#/components/schemas/RequestKey"
-          }
-        },
-        "required": [
-          "request_key"
-        ]
-      },
-      "RequestStatusOutput": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "request_key": {
-                "$ref": "#/components/schemas/RequestKey"
-              },
-              "kind": {
-                "type": "string",
-                "description": "Nature de la requête. Seule valeur émise : `scrape`.",
-                "examples": [
-                  "scrape"
-                ]
-              },
-              "status": {
-                "$ref": "#/components/schemas/RequestDisplayStatus"
-              },
-              "submitted_by": {
-                "type": "string"
-              },
-              "submitted_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "counts": {
-                "$ref": "#/components/schemas/Counts"
-              },
-              "items": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ItemSummary"
-                }
-              },
-              "cost": {
-                "type": "object",
-                "properties": {
-                  "transcription_usd": {
-                    "type": "number"
-                  }
-                },
-                "required": [
-                  "transcription_usd"
-                ]
-              },
-              "queue_position": {
-                "type": "integer",
-                "description": "Présent UNIQUEMENT quand la requête attend dans la file. Son absence n'est pas une erreur."
-              }
-            },
-            "required": [
-              "request_key",
-              "kind",
-              "status",
-              "submitted_by",
-              "submitted_at",
-              "counts",
-              "items",
-              "cost"
-            ]
-          },
-          {
-            "$ref": "#/components/schemas/Error"
-          }
-        ]
-      },
-      "ItemSummary": {
-        "type": "object",
-        "properties": {
-          "item_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "title": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "duration_s": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "status": {
-            "$ref": "#/components/schemas/ItemStatus"
-          },
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "item_id",
-          "title",
-          "duration_s",
-          "status",
-          "error"
-        ]
-      },
-      "ListRequestsInput": {
-        "type": "object",
-        "description": "roles__list_requests — reprise conversationnelle et vue multi-acteurs. Les deux filtres sont optionnels et se combinent.",
-        "properties": {
-          "status": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Filtre sur le statut STOCKÉ de la requête, pas sur le statut dérivé."
-          },
-          "submitted_by": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "ListRequestsOutput": {
-        "type": "array",
-        "description": "Ce tool ne rend jamais l'enveloppe d'erreur : un filtre sans correspondance donne un tableau vide.",
-        "items": {
-          "type": "object",
-          "properties": {
-            "request_key": {
-              "$ref": "#/components/schemas/RequestKey"
-            },
-            "kind": {
-              "type": "string"
-            },
-            "status": {
-              "$ref": "#/components/schemas/RequestDisplayStatus"
-            },
-            "url": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "URL de la source scrapée."
-            },
-            "counts_summary": {
-              "$ref": "#/components/schemas/Counts"
-            },
-            "submitted_by": {
-              "type": "string"
-            },
-            "submitted_at": {
-              "type": "string",
-              "format": "date-time"
-            }
-          },
-          "required": [
-            "request_key",
-            "kind",
-            "status",
-            "url",
-            "counts_summary",
-            "submitted_by",
-            "submitted_at"
-          ]
-        }
-      },
-      "CancelRequestInput": {
-        "type": "object",
-        "description": "roles__cancel_request — annule les jobs pending/claimed. Les transcripts DÉJÀ produits restent lisibles jusqu'à leur expiration.",
-        "properties": {
-          "request_key": {
-            "$ref": "#/components/schemas/RequestKey"
-          },
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "request_key"
-        ]
-      },
-      "CancelRequestOutput": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "cancelled_jobs": {
-                "type": "integer",
-                "description": "Jobs de scraping + transcription annulés."
-              },
-              "transcribed_kept": {
-                "type": "integer",
-                "description": "Vidéos déjà transcrites, conservées malgré l'annulation."
-              }
-            },
-            "required": [
-              "cancelled_jobs",
-              "transcribed_kept"
-            ]
-          },
-          {
-            "$ref": "#/components/schemas/Error"
-          }
-        ]
-      },
-      "RetryFailedInput": {
-        "type": "object",
-        "description": "roles__retry_failed — re-queue les items `failed`. `item_ids` omis : tous les items en échec de la requête.",
-        "properties": {
-          "request_key": {
-            "$ref": "#/components/schemas/RequestKey"
-          },
-          "item_ids": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        },
-        "required": [
-          "request_key"
-        ]
-      },
-      "RetryFailedOutput": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "retried_count": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "retried_count"
-            ]
-          },
-          {
-            "$ref": "#/components/schemas/Error"
-          }
         ]
       },
       "ItemResult": {
@@ -1310,27 +731,33 @@
       },
       "GetResultInput": {
         "type": "object",
-        "description": "roles__get_result — état et transcript d'une vidéo. Lecture répétable, sans effet.",
+        "required": [
+          "id"
+        ],
         "properties": {
-          "item_id": {
+          "id": {
             "type": "string",
             "format": "uuid",
-            "description": "Rendu par roles__list_discovered ou roles__request_status."
+            "description": "Id d'un travail, ou d'une de ses vidéos."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Travail seulement : reprendre la liste des vidéos ici."
           }
-        },
-        "required": [
-          "item_id"
-        ]
+        }
       },
       "GetResultOutput": {
         "oneOf": [
           {
-            "$ref": "#/components/schemas/ItemResult"
+            "$ref": "#/components/schemas/JobPage"
           },
           {
-            "$ref": "#/components/schemas/Error"
+            "$ref": "#/components/schemas/ItemResult"
           }
-        ]
+        ],
+        "description": "`JobPage` pour un travail, `ItemResult` pour une vidéo."
       },
       "BusinessErrorDetail": {
         "type": "object",
@@ -1679,6 +1106,141 @@
             "minimum": 60,
             "maximum": 2592000,
             "description": "Période, en secondes. Va avec `rate_limit_jobs`."
+          }
+        }
+      },
+      "SubmitJobInput": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Adresse https d'une vidéo ou d'une chaîne."
+          }
+        }
+      },
+      "SubmitJobOutput": {
+        "$ref": "#/components/schemas/Job"
+      },
+      "JobPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "url",
+          "platform",
+          "title",
+          "status",
+          "error",
+          "counts",
+          "created_at",
+          "videos",
+          "rate_limit_jobs",
+          "rate_limit_period_s",
+          "next_offset"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Titre de la vidéo quand le lien n'en désigne qu'une."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "in_progress",
+              "succeeded",
+              "completed_with_failures",
+              "failed"
+            ],
+            "description": "`failed` : l'énumération a échoué, le travail est annulé, ou sa vidéo unique a échoué. Une chaîne dont des vidéos échouent est `completed_with_failures`."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Raison de `failed` ; `CANCELLED` après une annulation."
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "total",
+              "audio_ready",
+              "succeeded",
+              "failed"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "audio_ready": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Audio récupéré, transcription pas encore terminée."
+              },
+              "succeeded": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "videos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobVideo"
+            },
+            "description": "Vide tant que l'énumération n'a pas abouti.",
+            "maxItems": 100
+          },
+          "rate_limit_jobs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Vidéos téléchargées au plus par période, 1 par 300 s par défaut ; `null` : pas de limite. Sans effet sur un lien d'une seule vidéo."
+          },
+          "rate_limit_period_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 2592000,
+            "description": "Période, en secondes. Va avec `rate_limit_jobs`."
+          },
+          "next_offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "À redonner dans `offset` ; null à la dernière page."
           }
         }
       }

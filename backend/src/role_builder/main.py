@@ -224,6 +224,5 @@ app.include_router(apps.router, prefix="/api", tags=["apps"])
 app.include_router(auth_local.router, prefix="/api", tags=["auth-local"])
 app.include_router(websocket.router, tags=["websocket"])
 
-# Façade MCP roles__* (backend), exposée à la passerelle sur /mcp.
-# Protégée par un jeton machine si settings.mcp_auth_token est posé (BUG-34).
-app.mount("/mcp", MCPAuthMiddleware(mcp_asgi_app, token=settings.mcp_auth_token))
+# Serveur MCP : chaque demande présente la clé d'API d'une personne.
+app.mount("/mcp", MCPAuthMiddleware(mcp_asgi_app))

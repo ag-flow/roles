@@ -14,6 +14,7 @@ Forme exacte des échanges : `docs/contracts/roles-mcp.openapi.json`.
 3. Suivre `GET /api/jobs/{id}` jusqu'à un `status` autre que `in_progress`.
 4. Lire chaque transcript : `GET /api/results/{id de la vidéo}`.
 5. Après un échec, `POST /api/jobs/{id}/retry` relance le lien refusé, ou les seules vidéos en échec.
+6. `POST /api/jobs/{id}/cancel` arrête un travail en cours. Les textes déjà obtenus restent lisibles.
 
 La transcription est payée par la clé AssemblyAI enregistrée dans « Ma stack › Services de
 transcription ». Sans clé utilisable (absente, refusée, sans crédit ou au plafond mensuel), une
@@ -43,4 +44,16 @@ Un compte Instagram ne se liste qu'avec un compte Instagram enregistré dans « 
 - Elle n'ouvre ni les secrets, ni les comptes, ni la gestion des clés.
 - La supprimer coupe l'accès aussitôt. `PRUNE_USERS` supprime aussi les clés des comptes effacés.
 - Désactiver une personne dans Keycloak ne supprime pas ses clés : les retirer aussi.
-- Le MCP garde son jeton partagé, et n'accepte pas ces clés.
+- Elle ouvre aussi le MCP, voir ci-dessous.
+
+## Par le MCP
+
+Mêmes travaux, même clé, à l'adresse `https://<site>/mcp`. Deux outils : `roles__submit_job` envoie un
+lien, `roles__get_result` lit un travail ou une vidéo par son id. Dans Claude Code :
+
+```bash
+claude mcp add --transport http roles https://<site>/mcp \
+  --header "Authorization: Bearer $ROLES_API_KEY"
+```
+
+Il n'y a pas de connexion OAuth : un client qui n'accepte pas d'en-tête ne peut pas s'y brancher.

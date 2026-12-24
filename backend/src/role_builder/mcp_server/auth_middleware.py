@@ -1,20 +1,17 @@
-"""Middleware ASGI d'authentification de la façade MCP `roles__*` (BUG-34).
+"""Contrôle d'accès du MCP : la clé d'API d'une personne, comme en REST.
 
-Le mount `/mcp` expose des tools sensibles (submit_acquisition, cancel_request,
-retry_failed…) : contrairement à l'API REST, il n'a aucune dépendance d'auth.
-Ce middleware exige un jeton machine (Bearer) partagé avec la passerelle.
-Désactivé si `token` est vide (dev/test) — pass-through.
-
-Le protocole streamable-http rend malaisée l'injection d'une dépendance
-FastAPI classique ; un middleware ASGI sur le mount est la voie simple. Les
-scopes non-http (lifespan, websocket) sont transmis tels quels.
+Un middleware ASGI et non une dépendance FastAPI : le MCP est une
+sous-application montée, que les dépendances n'atteignent pas.
 """
 
 from __future__ import annotations
 
-import hmac
 from collections.abc import Awaitable, Callable
 from typing import Any
+
+from fastapi import HTTPException
+
+from role_builder.auth.dependencies import get_api_caller
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -22,29 +19,31 @@ Send = Callable[[dict[str, Any]], Awaitable[None]]
 
 
 class MCPAuthMiddleware:
-    """Vérifie un Bearer machine sur les requêtes HTTP du mount MCP."""
+    """Refuse toute demande sans clé valable et transmet qui la présente."""
 
-    def __init__(self, app: Callable[..., Awaitable[None]], *, token: str) -> None:
+    def __init__(self, app: Callable[..., Awaitable[None]]) -> None:
         self._app = app
-        self._expected = f"Bearer {token}" if token else ""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not self._expected:
+        if scope["type"] == "lifespan":
             await self._app(scope, receive, send)
             return
-        headers = dict(scope.get("headers") or [])
-        provided = headers.get(b"authorization", b"").decode("latin-1")
-        if not hmac.compare_digest(provided, self._expected):
-            await self._send_401(send)
+        if scope["type"] != "http":
+            # MCP n'emploie pas de websocket : le laisser passer ouvrirait un
+            # chemin que la vérification ci-dessous ne couvre pas.
+            await send({"type": "websocket.close", "code": 1008})
             return
+        header = dict(scope["headers"]).get(b"authorization")
+        try:
+            caller = await get_api_caller(header.decode("latin-1") if header else None)
+        except HTTPException as exc:
+            await self._refuse(send, exc.status_code)
+            return
+        scope.setdefault("state", {})["caller"] = caller
         await self._app(scope, receive, send)
 
     @staticmethod
-    async def _send_401(send: Send) -> None:
-        await send({
-            "type": "http.response.start",
-            "status": 401,
-            "headers": [(b"content-type", b"application/json"),
-                        (b"www-authenticate", b"Bearer")],
-        })
+    async def _refuse(send: Send, status: int) -> None:
+        headers = [(b"content-type", b"application/json"), (b"www-authenticate", b"Bearer")]
+        await send({"type": "http.response.start", "status": status, "headers": headers})
         await send({"type": "http.response.body", "body": b'{"error":"unauthorized"}'})

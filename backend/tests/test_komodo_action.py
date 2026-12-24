@@ -122,7 +122,7 @@ def test_first_delivery_creates_variables_then_the_stack() -> None:
 
     assert result["error"] is None
     created = _created(result)
-    assert len(created) == 8
+    assert len(created) == 7
     assert len(created["ROLES_POSTGRES_PASSWORD"]["value"]) == 48
     key = created["ROLES_SECRET_ENCRYPTION_KEY"]["value"]
     assert len(base64.urlsafe_b64decode(key)) == 32

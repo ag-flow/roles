@@ -34,8 +34,6 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-rb}:${POSTGRES_PASSWORD:?à poser dans le .env}@postgres:5432/${POSTGRES_DB:-role_builder}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?à poser dans le .env}
-      # Vide, le backend laisserait /mcp ouvert sans authentification.
-      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?à poser dans le .env}
       CORS_ALLOW_ORIGINS: ${NEXTAUTH_URL:?à poser dans le .env}
       RESULT_RETENTION_DAYS: ${RESULT_RETENTION_DAYS:-30}
       # Scrapers et audio

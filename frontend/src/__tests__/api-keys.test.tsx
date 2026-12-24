@@ -81,11 +81,11 @@ describe('Clés d’API', () => {
 });
 
 describe('isMachineApi', () => {
-  it.each(['/api/jobs', '/api/jobs/123', '/api/results/123'])('laisse passer %s', (path) => {
+  it.each(['/api/jobs', '/api/jobs/123', '/api/results/123', '/mcp'])('laisse passer %s', (path) => {
     expect(isMachineApi(path)).toBe(true);
   });
 
-  it.each(['/api/secrets', '/api/api-keys', '/api/jobsecrets', '/jobs', '/'])('protège %s', (path) => {
+  it.each(['/api/secrets', '/api/api-keys', '/api/jobsecrets', '/jobs', '/mcpx', '/'])('protège %s', (path) => {
     expect(isMachineApi(path)).toBe(false);
   });
 });

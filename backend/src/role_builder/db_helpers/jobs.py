@@ -8,7 +8,7 @@ from uuid import UUID
 import asyncpg
 
 _SELECT_JOBS = """
-    SELECT r.id, r.status, r.created_at, r.source_id, s.url, s.platform,
+    SELECT r.id, r.request_key, r.status, r.created_at, r.source_id, s.url, s.platform,
            s.rate_limit_jobs, s.rate_limit_period_s,
            v.total, v.selected, v.audio_ready, v.transcribed, v.failed,
            v.only_title, v.only_error,

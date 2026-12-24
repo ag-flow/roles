@@ -1,4 +1,4 @@
-"""Travaux d'une personne : soumission d'un lien, suivi et relance, pour l'écran et l'API REST."""
+"""Travaux d'une personne : soumission d'un lien, suivi, relance et arrêt, pour l'écran et l'API REST."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from role_builder.schemas.jobs import (
     SetPaceRequest,
     VideoStep,
 )
+from role_builder.services.acquisition.admin import cancel_request
 from role_builder.services.acquisition.errors import AcquisitionError
 from role_builder.services.acquisition.status_shape import derive_display_status
 from role_builder.services.acquisition.submission import submit_acquisition
@@ -76,6 +77,15 @@ async def retry_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
     credentials_id = account["id"] if account else None
     if not await db_retry_job(job_id, credentials_id=credentials_id, pool=pool):
         raise AcquisitionError("NOTHING_TO_RETRY", "nothing has failed in this job")
+    return _job(await _require_job(job_id, user_id=user_id, pool=pool))
+
+
+async def cancel_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
+    """Arrête un travail en cours ; les textes déjà obtenus restent lisibles."""
+    row = await _require_job(job_id, user_id=user_id, pool=pool)
+    if _status(row)[0] != "in_progress":
+        raise AcquisitionError("NOTHING_TO_CANCEL", "this job is already over")
+    await cancel_request(row["request_key"], None, pool=pool)
     return _job(await _require_job(job_id, user_id=user_id, pool=pool))
 
 

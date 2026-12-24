@@ -1,4 +1,4 @@
-"""Travaux : soumettre un lien, suivre son avancement et le relancer (session ou clé d'API)."""
+"""Travaux : soumettre un lien, le suivre, le relancer, l'arrêter (session ou clé d'API)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,14 @@ from role_builder.auth.dependencies import CurrentUser, get_api_caller
 from role_builder.db import db_pool
 from role_builder.schemas.jobs import Job, JobDetail, SetPaceRequest, SubmitJobRequest
 from role_builder.services.acquisition.errors import AcquisitionError
-from role_builder.services.jobs import get_job, list_jobs, retry_job, set_pace, submit_job
+from role_builder.services.jobs import (
+    cancel_job,
+    get_job,
+    list_jobs,
+    retry_job,
+    set_pace,
+    submit_job,
+)
 
 router = APIRouter()
 log = structlog.get_logger(__name__)
@@ -74,4 +81,17 @@ async def retry(job_id: UUID, user: Caller) -> Job:
         code = 409 if exc.code == "NOTHING_TO_RETRY" else 404
         raise HTTPException(status_code=code, detail=exc.to_dict()["error"]) from exc
     log.info("job.retried", job_id=str(job_id), user_id=str(user.user_id))
+    return job
+
+
+@router.post("/jobs/{job_id}/cancel")
+async def cancel(job_id: UUID, user: Caller) -> Job:
+    """Arrête un travail en cours, sans effacer les textes déjà obtenus."""
+    try:
+        job = await cancel_job(job_id, user_id=user.user_id, pool=db_pool.pool)
+    except AcquisitionError as exc:
+        # ALREADY_CANCELLED : un autre appel l'a arrêté entre la lecture et l'arrêt.
+        code = 409 if exc.code in ("NOTHING_TO_CANCEL", "ALREADY_CANCELLED") else 404
+        raise HTTPException(status_code=code, detail=exc.to_dict()["error"]) from exc
+    log.info("job.cancelled", job_id=str(job_id), user_id=str(user.user_id))
     return job

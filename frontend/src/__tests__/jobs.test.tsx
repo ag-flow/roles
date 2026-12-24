@@ -39,6 +39,10 @@ beforeEach(() => {
     }
     if (method === 'POST') {
       if (refusal) return Response.json({ detail: refusal }, { status: 400 });
+      if (url.endsWith('/cancel')) {
+        jobs = jobs.map((j) => (url.includes(j.id) ? { ...j, status: 'failed', error: 'CANCELLED' } : j));
+        return Response.json({});
+      }
       if (url.endsWith('/retry')) {
         jobs = jobs.map((j) => (url.includes(j.id) ? { ...j, status: 'in_progress', error: null } : j));
         return Response.json({}, { status: 202 });
@@ -179,6 +183,27 @@ describe('Travaux', () => {
     await screen.findByRole('link', { name: 'Ouvrir le lien' });
 
     expect(screen.queryByLabelText('Limiter le rythme')).not.toBeInTheDocument();
+  });
+
+  it('arrête un travail après confirmation', async () => {
+    jobs = [{ ...JOB, counts: { ...COUNTS, total: 40 } }];
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrêter' }));
+    expect(calls.some((c) => c.url.endsWith('/cancel'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmer l’arrêt' }));
+
+    expect(await screen.findByText(/Annulé/)).toBeInTheDocument();
+    expect(calls).toContainEqual({ method: 'POST', url: '/api/jobs/j1/cancel', body: undefined });
+    expect(screen.queryByRole('button', { name: 'Arrêter' })).not.toBeInTheDocument();
+  });
+
+  it('ne propose pas d’arrêter un travail fini', async () => {
+    jobs = [{ ...JOB, status: 'succeeded' }];
+    open();
+    await screen.findByRole('link', { name: 'Ouvrir le lien' });
+
+    expect(screen.queryByRole('button', { name: 'Arrêter' })).not.toBeInTheDocument();
   });
 
   it('dit pourquoi la relance est refusée', async () => {

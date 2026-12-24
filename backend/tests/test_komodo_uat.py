@@ -36,7 +36,7 @@ def test_uat_creates_its_own_stack_and_variables() -> None:
 
     assert result["error"] is None
     created = _created(result)
-    assert len(created) == 8
+    assert len(created) == 7
     assert all(name.startswith("ROLES_UAT_") for name in created)
     kind, params = result["writes"][-1]
     assert (kind, params["name"]) == ("CreateStack", "roles-uat")

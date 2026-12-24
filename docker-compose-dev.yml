@@ -22,7 +22,6 @@ services:
         condition: service_healthy
     environment:
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
-      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
       HARPOCRATE_ALLOW_INSECURE: ${HARPOCRATE_ALLOW_INSECURE:-0}
       DATABASE_URL: postgresql://${POSTGRES_USER:-rb}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-role_builder}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}

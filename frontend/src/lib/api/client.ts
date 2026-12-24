@@ -19,6 +19,7 @@ export class ApiError extends Error {
 const REASONS: Record<string, string> = {
   UNSUPPORTED_PLATFORM: 'ce lien n’est ni YouTube, ni Instagram, ni TikTok',
   INVALID_URL: 'ce lien n’est pas une adresse valide',
+  NOTHING_TO_CANCEL: 'ce travail est déjà fini',
   NOTHING_TO_RETRY: 'rien à relancer, ce travail est peut-être déjà relancé',
 };
 

@@ -30,7 +30,7 @@ async def get_result(
 ) -> ItemResult:
     """Rend l'état de l'item et son transcript s'il est disponible.
 
-    `user_id` : personne qui lit ; None pour la passerelle MCP, qui voit tout.
+    `user_id` : personne qui lit ; None lit tout.
     """
     item = await source_items_helper.get_by_id(item_id, pool=pool)
     # Même réponse pour « n'existe pas » et « appartient à un autre tenant » :
@@ -39,7 +39,7 @@ async def get_result(
         raise _unknown_item(item_id)
     request = await ar.get_by_source_id(item["source_id"], pool=pool)
     owner = request["user_id"] if request is not None else None
-    if user_id is not None and owner not in (None, user_id):
+    if user_id is not None and owner != user_id:
         raise _unknown_item(item_id)
 
     status = item["status"]

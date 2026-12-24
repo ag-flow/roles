@@ -1,4 +1,4 @@
-const MACHINE_ROUTES = ['/api/jobs', '/api/results'];
+const MACHINE_ROUTES = ['/api/jobs', '/api/results', '/mcp'];
 
 /**
  * Routes ouvertes aux programmes : le backend y accepte une clé d'API et

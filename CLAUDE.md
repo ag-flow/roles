@@ -77,7 +77,7 @@ un document docflow par vidéo*.
   rester **unique** : un second reprendrait les transcriptions du premier.
 - **Hébergement** : stack Docker compose (Komodo). Plus rien ne pilote le Docker du host.
 - **Un travail a un propriétaire** (`acquisition_requests.user_id`), qui seul le voit en REST. Les
-  **clés d'API** personnelles n'ouvrent que `/api/jobs` et `/api/results` (`get_api_caller`) ; toute
+  **clés d'API** personnelles n'ouvrent que `/api/jobs`, `/api/results` et `/mcp` (`get_api_caller`) ; toute
   autre route garde `get_current_user`, qui les refuse.
 - Frontend Next.js 14 **en sursis** : ne rien y développer de nouveau sans décision de l'architecte.
 

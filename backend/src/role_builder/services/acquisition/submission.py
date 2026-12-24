@@ -38,8 +38,7 @@ async def submit_acquisition(
 ) -> dict[str, Any]:
     """Soumet une acquisition. Retourne `{request_key, status, platform, url}`.
 
-    `user_id` : propriétaire du travail ; None pour la passerelle MCP, dont le
-    jeton partagé n'identifie personne.
+    `user_id` : propriétaire du travail, seul à le voir et à le payer.
 
     Raises:
         AcquisitionError(INVALID_URL | UNSUPPORTED_PLATFORM)

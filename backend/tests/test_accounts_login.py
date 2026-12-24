@@ -107,3 +107,26 @@ async def test_forged_or_expired_token_is_refused(
         response = await client.get("/api/me", headers=_bearer(token))
 
     assert response.status_code == 401
+
+
+async def test_changing_the_case_of_the_name_does_not_reset_the_delay(
+    pool: asyncpg.Pool,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from role_builder.routes import auth_local
+
+    waited: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waited.append(seconds)
+
+    configure(monkeypatch)
+    monkeypatch.setattr(auth_local, "_failed_attempts", {})
+    monkeypatch.setattr(auth_local.asyncio, "sleep", sleep)
+    async with api(pool, monkeypatch) as http:
+        await http.post("/api/auth/bootstrap", json=FORM)
+        for name in ("gael", "Gael", "GAEL", "gAel"):
+            await http.post("/api/auth/local-login", json={"username": name, "password": "faux"})
+
+    assert waited[:3] == [0.0, 0.0, 0.0]
+    assert waited[3] > 0

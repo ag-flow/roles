@@ -7,12 +7,10 @@ que l'appelant vienne les lire (30 jours par défaut, `RESULT_RETENTION_DAYS`). 
 La **synthèse** est le travail de l'appelant et se fait hors de cette stack : `roles` ne connaît
 pas la notion de rôle.
 
-Consommation via la passerelle MCP, namespace `roles__*`, en **ticket asynchrone** :
-`submit_acquisition` → `select_items` → `request_status` → `get_result` (par vidéo). Le résultat se
-lit aussi en REST : `GET /api/results/{item_id}`.
-
-Sans MCP : la page « Travaux », ou `POST /api/jobs` puis `GET /api/jobs/{id}` avec une clé d'API
-personnelle (`docs/operations/api-rest.md`).
+Trois façons d'envoyer un travail et de lire son résultat : la page « Travaux », l'API REST
+(`POST /api/jobs`, `GET /api/jobs/{id}`, `GET /api/results/{id}`) et le MCP (`roles__submit_job`,
+`roles__get_result`). Les deux dernières prennent une clé d'API personnelle :
+`docs/operations/api-rest.md`.
 
 > **Refonte V2 (2026-07-04)** — le pipeline de synthèse (5 étages, Mistral), l'export ag.flow,
 > la publication GitHub et le chunking/pgvector sont **abandonnés** : `docs/specs/OBSOLETE.md`.
@@ -22,7 +20,7 @@ personnelle (`docs/operations/api-rest.md`).
 - **Cadrage V3 (en cours)** : `docs/specs/v3/00-cadrage-service-de-transcription.md` — le module
   devient un service de transcription ; **à lire avant les specs V2**, qui décrivent l'état antérieur
 - **Fondations V2** : `docs/specs/v2/00-fondations-v2.md` (vision, architecture, frontière des données)
-- **Protocole MCP** : `docs/specs/v2/01-protocole-mcp.md` (tools `roles__*`, cycle de vie, modèle de données)
+- **Protocole MCP V2**, remplacé : `docs/specs/v2/01-protocole-mcp.md`
 - **Contrat de la façade** : `docs/contracts/roles-mcp.openapi.json` (OpenAPI 3.1) + article
   « Contrat — façade MCP `roles__*` » dans docflow `roles` / `documentation`
 - **Secrets & wallets** : `docs/specs/v2/02-secrets-wallets-selfservice.md`

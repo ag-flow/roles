@@ -1,3 +1,3 @@
-"""Logique métier de la façade MCP roles__* (cycle scrape)."""
+"""Logique métier de l'acquisition d'une source."""
 
 from __future__ import annotations

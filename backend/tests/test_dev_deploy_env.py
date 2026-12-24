@@ -26,6 +26,7 @@ SCRAPER_IMAGE_TAG=latest
 LOCAL_ADMIN_PASSWORD=ancien-mdp
 LOCAL_ADMIN_SECRET=garde-aussi
 MY_MINIO_NOTE=pas-a-nous
+MCP_AUTH_TOKEN=valeur-secrete
 """
 
 

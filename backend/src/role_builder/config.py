@@ -93,10 +93,6 @@ class Settings(BaseSettings):
     # spec Fetch (BUG-39).
     cors_allow_origins: str = "*"
 
-    # Façade MCP roles__* — jeton machine partagé avec la passerelle.
-    # Vide (défaut dev/test) : le mount /mcp est ouvert. En prod, poser
-    # MCP_AUTH_TOKEN active la vérification Bearer sur /mcp (BUG-34).
-    mcp_auth_token: str = ""
 
     # Phase A — Auth Keycloak
     keycloak_issuer_url: str = ""
