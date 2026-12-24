@@ -33,6 +33,10 @@ beforeEach(() => {
     calls.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : undefined });
     if (method === 'POST') {
       if (refusal) return Response.json({ detail: refusal }, { status: 400 });
+      if (url.endsWith('/retry')) {
+        jobs = jobs.map((j) => (url.includes(j.id) ? { ...j, status: 'in_progress', error: null } : j));
+        return Response.json({}, { status: 202 });
+      }
       jobs = [JOB, ...jobs];
       return Response.json(JOB, { status: 202 });
     }
@@ -105,6 +109,50 @@ describe('Travaux', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ancienne/ }));
 
     await waitFor(() => expect(calls.some((c) => c.url === '/api/jobs/j2')).toBe(true));
+  });
+
+  it('ouvre un travail dont le lien a été refusé, et le relance', async () => {
+    const refused: Job = { ...JOB, status: 'failed', error: 'connexion requise', counts: { ...COUNTS, total: 0 } };
+    jobs = [{ ...JOB, id: 'j0', title: 'Récent' }, refused];
+    videos = [];
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: /Récent/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /chaine/ }));
+
+    expect(screen.getByRole('link', { name: 'Ouvrir le lien' })).toHaveAttribute('href', JOB.url);
+    fireEvent.click(screen.getByRole('button', { name: 'Relancer' }));
+
+    expect(await screen.findByText(/Recherche des vidéos/)).toBeInTheDocument();
+    expect(calls).toContainEqual({ method: 'POST', url: '/api/jobs/j1/retry', body: undefined });
+    expect(screen.queryByRole('button', { name: 'Relancer' })).not.toBeInTheDocument();
+  });
+
+  it('relance seulement les vidéos en échec d’une chaîne', async () => {
+    jobs = [{ ...JOB, status: 'completed_with_failures', counts: { ...COUNTS, total: 3, succeeded: 1, failed: 2 } }];
+    open();
+
+    expect(await screen.findByRole('button', { name: 'Relancer les 2 vidéos en échec' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['succeeded', null],
+    ['in_progress', null],
+    ['failed', 'CANCELLED'],
+  ] as const)('ne propose pas de relancer un travail %s (%s)', async (status, error) => {
+    jobs = [{ ...JOB, status, error }];
+    open();
+    await screen.findByRole('link', { name: 'Ouvrir le lien' });
+
+    expect(screen.queryByRole('button', { name: /Relancer/ })).not.toBeInTheDocument();
+  });
+
+  it('dit pourquoi la relance est refusée', async () => {
+    jobs = [{ ...JOB, status: 'failed', error: 'coupure' }];
+    refusal = { code: 'NOTHING_TO_RETRY', message: 'nothing to retry', details: {} };
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Relancer' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('déjà relancé');
   });
 
   it('annonce la recherche des vidéos tant qu’aucune n’est connue', async () => {

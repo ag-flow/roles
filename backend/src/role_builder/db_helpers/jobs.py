@@ -1,4 +1,4 @@
-"""Lecture des travaux d'une personne (`acquisition_requests` et ses vidéos)."""
+"""Lecture et relance des travaux d'une personne (`acquisition_requests` et ses vidéos)."""
 
 from __future__ import annotations
 
@@ -61,3 +61,56 @@ async def db_list_videos(source_id: UUID, *, pool: asyncpg.Pool) -> list[dict[st
         source_id,
     )
     return [dict(row) for row in rows]
+
+
+async def db_retry_job(job_id: UUID, *, credentials_id: UUID | None, pool: asyncpg.Pool) -> int:
+    """Remet en file ce qui a échoué : la recherche des vidéos, sinon les vidéos.
+
+    Rend le nombre de tâches relancées ; 0 si rien n'a échoué ou si le travail est
+    annulé. C'est le changement d'état qui décide : deux appels simultanés ne
+    relancent pas deux fois.
+    """
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(
+            "UPDATE sources SET credentials_id = $2, updated_at = now() "
+            "WHERE id = (SELECT source_id FROM acquisition_requests WHERE id = $1)",
+            job_id,
+            credentials_id,
+        )
+        searches = await conn.fetch(
+            """
+            WITH reopened AS (
+                UPDATE acquisition_requests SET status = 'discovering', updated_at = now()
+                WHERE id = $1 AND status = 'failed' RETURNING source_id, tenant_id
+            ), source AS (
+                UPDATE sources SET status = 'pending_discovery', updated_at = now()
+                WHERE id IN (SELECT source_id FROM reopened)
+            )
+            INSERT INTO scraping_jobs (source_id, tenant_id, credentials_id, command, status)
+            SELECT source_id, tenant_id, $2, 'discover', 'pending' FROM reopened
+            RETURNING id
+            """,
+            job_id,
+            credentials_id,
+        )
+        if searches:
+            return len(searches)
+        downloads = await conn.fetch(
+            """
+            WITH reset AS (
+                UPDATE source_items i
+                SET status = 'pending_download', error = NULL, updated_at = now()
+                FROM acquisition_requests r
+                WHERE r.id = $1 AND r.status <> 'cancelled'
+                  AND i.source_id = r.source_id AND i.status = 'failed'
+                RETURNING i.id, i.source_id, i.tenant_id
+            )
+            INSERT INTO scraping_jobs
+                (source_id, source_item_id, tenant_id, credentials_id, command, status)
+            SELECT source_id, id, tenant_id, $2, 'download', 'pending' FROM reset
+            RETURNING id
+            """,
+            job_id,
+            credentials_id,
+        )
+    return len(downloads)

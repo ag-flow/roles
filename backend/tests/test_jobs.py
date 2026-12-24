@@ -290,3 +290,79 @@ async def test_downloads_wait_while_too_many_audios_are_waiting(
     )
     job = await claim_next_pending_job("test", pool=pool)
     assert job is not None and job["command"] == "download"
+
+
+async def test_retry_searches_again_a_refused_link_with_the_account_added_since(
+    client: httpx.AsyncClient,
+    pool: asyncpg.Pool,
+) -> None:
+    job_id = (await _submit(client, CHANNEL))["id"]
+    refused = await claim_next_pending_job("test", pool=pool)
+    assert refused is not None
+    await mark_job_failed(refused["id"], "connexion requise", pool=pool)
+    await pool.execute("UPDATE acquisition_requests SET status = 'failed'")
+    owner = await pool.fetchval("SELECT user_id FROM acquisition_requests")
+    account = await insert_active_credential(pool, platform="youtube", user_id=owner)
+
+    response = await client.post(f"/api/jobs/{job_id}/retry")
+
+    assert response.status_code == 202, response.text
+    assert (response.json()["status"], response.json()["error"]) == ("in_progress", None)
+    again = await claim_next_pending_job("test", pool=pool)
+    assert again is not None
+    assert (again["command"], again["credentials_id"]) == ("discover", account)
+    # Un double clic ne lance pas deux recherches.
+    assert (await client.post(f"/api/jobs/{job_id}/retry")).status_code == 409
+
+
+async def test_retry_downloads_only_the_failed_videos(
+    client: httpx.AsyncClient,
+    pool: asyncpg.Pool,
+) -> None:
+    job_id = (await _submit(client, CHANNEL))["id"]
+    await _discover(pool, 3)
+    await pool.execute("UPDATE scraping_jobs SET status = 'done'")
+    await _set(pool, "v0", "transcribed")
+    await _set(pool, "v1", "failed", "vidéo privée")
+    await _set(pool, "v2", "failed", "coupure")
+
+    job = (await client.post(f"/api/jobs/{job_id}/retry")).json()
+
+    assert job["status"] == "in_progress"
+    assert job["counts"] == {"total": 3, "audio_ready": 0, "succeeded": 1, "failed": 0}
+    queued = await pool.fetch(
+        "SELECT i.platform_item_id FROM scraping_jobs j "
+        "JOIN source_items i ON i.id = j.source_item_id WHERE j.status = 'pending'"
+    )
+    assert sorted(row[0] for row in queued) == ["v1", "v2"]
+    assert (await client.post(f"/api/jobs/{job_id}/retry")).status_code == 409
+
+
+async def test_retry_refuses_what_has_not_failed(
+    client: httpx.AsyncClient,
+    pool: asyncpg.Pool,
+) -> None:
+    job_id = (await _submit(client))["id"]
+    await _discover(pool, 1)
+
+    running = await client.post(f"/api/jobs/{job_id}/retry")
+    await _set(pool, "v0", "failed")
+    await pool.execute("UPDATE acquisition_requests SET status = 'cancelled'")
+    cancelled = await client.post(f"/api/jobs/{job_id}/retry")
+
+    for response in (running, cancelled):
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "NOTHING_TO_RETRY"
+
+
+async def test_retry_ignores_the_job_of_someone_else(
+    client: httpx.AsyncClient,
+    pool: asyncpg.Pool,
+) -> None:
+    job_id = (await _submit(client))["id"]
+    await pool.execute(
+        "UPDATE acquisition_requests SET status = 'failed', user_id = $1", uuid4()
+    )
+
+    assert (await client.post(f"/api/jobs/{job_id}/retry")).status_code == 404
+    assert await pool.fetchval("SELECT status FROM acquisition_requests") == "failed"

@@ -2,9 +2,9 @@
   "openapi": "3.1.0",
   "info": {
     "title": "roles — service de transcription (MCP et REST)",
-    "version": "3.1.0",
+    "version": "3.2.0",
     "summary": "Contrat des tools roles__* et de l'API REST des travaux.",
-    "description": "Deux surfaces. **MCP streamable-http** : un seul endpoint HTTP (`POST /mcp`) porte le JSON-RPC MCP, et chaque tool `roles__*` est décrit ici par une paire de schémas `*Input` / `*Output` dans `components.schemas`. Ce sont CES schémas qui constituent le contrat ; le chemin HTTP n'est que le tunnel.\n\nInvariants qui ne changeront pas sans rupture annoncée :\n- `request_key` est un slug lisible et stable, clé de reprise conversationnelle ;\n- le résultat d'une vidéo se lit par id (`roles__get_result`, `GET /api/results/{item_id}`), autant de fois que voulu, jusqu'à `expires_at` ;\n- toute erreur métier est rendue **dans la réponse** sous `{\"error\": {code, message, details}}`, jamais comme erreur de transport MCP : le code d'erreur fait partie du contrat ;\n- `roles__select_items` est idempotent et cumulable.\n\nIntention d'origine des tools conservés : `docs/specs/v2/01-protocole-mcp.md`. Ce fichier décrit la forme implémentée dans `backend/src/role_builder/mcp_server/`.\n\n**Ruptures de la 3.0.0** (depuis 2.0.0) : `roles__get_corpus` supprimé, remplacé par `roles__get_result` ; `docflow_target` retiré de `roles__submit_acquisition` ; `counts.deposited` et les statuts d'item `depositing` / `deposited` retirés, `transcribed` devient l'état terminal de succès ; `deposited_kept` renommé `transcribed_kept` dans `roles__cancel_request` ; la stack restitue désormais le contenu des transcripts.\n\nDécisions : `docs/specs/v3/00-cadrage-service-de-transcription.md`.\n\n**Ajouts de la 3.1.0**, compatibles : `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{job_id}`, et les clés d'API personnelles, acceptées sur ces routes et sur `GET /api/results/{item_id}`. Un résultat dont le travail a un propriétaire n'est plus lisible en REST que par lui.",
+    "description": "Deux surfaces. **MCP streamable-http** : un seul endpoint HTTP (`POST /mcp`) porte le JSON-RPC MCP, et chaque tool `roles__*` est décrit ici par une paire de schémas `*Input` / `*Output` dans `components.schemas`. Ce sont CES schémas qui constituent le contrat ; le chemin HTTP n'est que le tunnel.\n\nInvariants qui ne changeront pas sans rupture annoncée :\n- `request_key` est un slug lisible et stable, clé de reprise conversationnelle ;\n- le résultat d'une vidéo se lit par id (`roles__get_result`, `GET /api/results/{item_id}`), autant de fois que voulu, jusqu'à `expires_at` ;\n- toute erreur métier est rendue **dans la réponse** sous `{\"error\": {code, message, details}}`, jamais comme erreur de transport MCP : le code d'erreur fait partie du contrat ;\n- `roles__select_items` est idempotent et cumulable.\n\nIntention d'origine des tools conservés : `docs/specs/v2/01-protocole-mcp.md`. Ce fichier décrit la forme implémentée dans `backend/src/role_builder/mcp_server/`.\n\n**Ruptures de la 3.0.0** (depuis 2.0.0) : `roles__get_corpus` supprimé, remplacé par `roles__get_result` ; `docflow_target` retiré de `roles__submit_acquisition` ; `counts.deposited` et les statuts d'item `depositing` / `deposited` retirés, `transcribed` devient l'état terminal de succès ; `deposited_kept` renommé `transcribed_kept` dans `roles__cancel_request` ; la stack restitue désormais le contenu des transcripts.\n\nDécisions : `docs/specs/v3/00-cadrage-service-de-transcription.md`.\n\n**Ajouts de la 3.1.0**, compatibles : `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{job_id}`, et les clés d'API personnelles, acceptées sur ces routes et sur `GET /api/results/{item_id}`. Un résultat dont le travail a un propriétaire n'est plus lisible en REST que par lui.\n\n**Ajout de la 3.2.0**, compatible : `POST /api/jobs/{job_id}/retry`.",
     "license": {
       "name": "Non-commercial + commercial",
       "identifier": "LicenseRef-roles-dual"
@@ -320,6 +320,70 @@
           },
           "404": {
             "description": "UNKNOWN_JOB — id inconnu, ou travail d'une autre personne.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`job_id` n'est pas un UUID."
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}/retry": {
+      "post": {
+        "operationId": "retryJob",
+        "summary": "Relancer un travail",
+        "description": "Relance la recherche des vidéos si le lien avait été refusé, sinon les seules vidéos en échec. Le compte de plateforme utilisé est celui enregistré au moment de la relance.",
+        "security": [
+          {
+            "apiKey": []
+          },
+          {
+            "userToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Travail relancé.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Clé ou jeton absent, inconnu ou supprimé."
+          },
+          "404": {
+            "description": "UNKNOWN_JOB — id inconnu, ou travail d'une autre personne.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessErrorDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOTHING_TO_RETRY — rien n'a échoué, déjà relancé, ou travail annulé.",
             "content": {
               "application/json": {
                 "schema": {

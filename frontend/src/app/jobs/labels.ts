@@ -28,6 +28,15 @@ export function describeFailure(error: string | null): string {
   return error ?? 'Raison inconnue';
 }
 
+/** Texte du bouton de relance, ou null s'il n'y a rien à relancer. */
+export function retryLabel(job: Job): string | null {
+  if (job.error === 'CANCELLED') return null;
+  if (job.status === 'failed') return 'Relancer';
+  const { failed } = job.counts;
+  if (failed === 0) return null;
+  return failed > 1 ? `Relancer les ${failed} vidéos en échec` : 'Relancer la vidéo en échec';
+}
+
 export function describeVideo(video: JobVideo): string {
   if (video.status === 'succeeded') return 'Transcription prête';
   if (video.status === 'failed') return describeFailure(video.error);

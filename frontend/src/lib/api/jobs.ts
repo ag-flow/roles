@@ -50,3 +50,7 @@ export async function getJob(id: string): Promise<JobDetail> {
 export async function submitJob(url: string): Promise<Job> {
   return api<Job>('/api/jobs', { method: 'POST', body: JSON.stringify({ url }) });
 }
+
+export async function retryJob(id: string): Promise<Job> {
+  return api<Job>(`/api/jobs/${id}/retry`, { method: 'POST' });
+}

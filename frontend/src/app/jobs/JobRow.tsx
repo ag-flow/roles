@@ -5,6 +5,7 @@ import useSWR from 'swr';
 import { describeError } from '@/lib/api/client';
 import { getJob } from '@/lib/api/jobs';
 import type { Job } from '@/lib/api/jobs';
+import { JobActions } from './JobActions';
 import { Transcript } from './Transcript';
 import { describeVideo, REFRESH_MS, STATUS_COLORS, STATUS_LABELS, summarize } from './labels';
 
@@ -66,7 +67,12 @@ export function JobRow({ job, defaultOpen }: { job: Job; defaultOpen: boolean })
         {' · '}
         {summarize(job)}
       </div>
-      {open && <JobVideos jobId={job.id} />}
+      {open && (
+        <>
+          <JobActions job={job} />
+          <JobVideos jobId={job.id} />
+        </>
+      )}
     </li>
   );
 }

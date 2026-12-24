@@ -1,4 +1,4 @@
-"""Travaux d'une personne : soumission d'un lien et suivi, pour l'écran et l'API REST."""
+"""Travaux d'une personne : soumission d'un lien, suivi et relance, pour l'écran et l'API REST."""
 
 from __future__ import annotations
 
@@ -9,7 +9,8 @@ from uuid import UUID
 import asyncpg
 
 from role_builder.db_helpers import acquisition_requests as ar
-from role_builder.db_helpers.jobs import db_get_job, db_list_jobs, db_list_videos
+from role_builder.db_helpers import credentials
+from role_builder.db_helpers.jobs import db_get_job, db_list_jobs, db_list_videos, db_retry_job
 from role_builder.schemas.jobs import Job, JobCounts, JobDetail, JobStatus, JobVideo, VideoStep
 from role_builder.services.acquisition.errors import AcquisitionError
 from role_builder.services.acquisition.status_shape import derive_display_status
@@ -48,6 +49,20 @@ async def submit_job(
     if request is None:
         raise RuntimeError(f"request {submitted['request_key']!r} vanished after insert")
     return _job(await _require_job(request["id"], user_id=user_id, pool=pool))
+
+
+async def retry_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
+    """Relance ce qui a échoué, avec le compte de plateforme actuel de la personne."""
+    row = await _require_job(job_id, user_id=user_id, pool=pool)
+    # Relu et non repris du premier essai : ajouter un compte est souvent ce qui
+    # manquait.
+    account = await credentials.get_active_credential_for_platform(
+        row["platform"], user_id=user_id, pool=pool
+    )
+    credentials_id = account["id"] if account else None
+    if not await db_retry_job(job_id, credentials_id=credentials_id, pool=pool):
+        raise AcquisitionError("NOTHING_TO_RETRY", "nothing has failed in this job")
+    return _job(await _require_job(job_id, user_id=user_id, pool=pool))
 
 
 async def list_jobs(*, user_id: UUID, limit: int, pool: asyncpg.Pool) -> list[Job]:

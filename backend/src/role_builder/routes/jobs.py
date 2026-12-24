@@ -1,4 +1,4 @@
-"""Travaux : soumettre un lien et suivre son avancement (session ou clé d'API)."""
+"""Travaux : soumettre un lien, suivre son avancement et le relancer (session ou clé d'API)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from role_builder.auth.dependencies import CurrentUser, get_api_caller
 from role_builder.db import db_pool
 from role_builder.schemas.jobs import Job, JobDetail, SubmitJobRequest
 from role_builder.services.acquisition.errors import AcquisitionError
-from role_builder.services.jobs import get_job, list_jobs, submit_job
+from role_builder.services.jobs import get_job, list_jobs, retry_job, submit_job
 
 router = APIRouter()
 log = structlog.get_logger(__name__)
@@ -52,3 +52,15 @@ async def read(job_id: UUID, user: Caller) -> JobDetail:
         return await get_job(job_id, user_id=user.user_id, pool=db_pool.pool)
     except AcquisitionError as exc:
         raise HTTPException(status_code=404, detail=exc.to_dict()["error"]) from exc
+
+
+@router.post("/jobs/{job_id}/retry", status_code=status.HTTP_202_ACCEPTED)
+async def retry(job_id: UUID, user: Caller) -> Job:
+    """Relance un lien refusé, ou les seules vidéos en échec d'un travail."""
+    try:
+        job = await retry_job(job_id, user_id=user.user_id, pool=db_pool.pool)
+    except AcquisitionError as exc:
+        code = 409 if exc.code == "NOTHING_TO_RETRY" else 404
+        raise HTTPException(status_code=code, detail=exc.to_dict()["error"]) from exc
+    log.info("job.retried", job_id=str(job_id), user_id=str(user.user_id))
+    return job
