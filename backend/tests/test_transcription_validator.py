@@ -262,3 +262,46 @@ async def test_fetch_balance_deepgram_sur_erreur_500_retourne_none(
     result = await mod.fetch_balance("deepgram", "key")
 
     assert result is None
+
+
+@pytest.mark.parametrize("key", ["cle\nsecrete", "cl\u00e9-secrete"])
+async def test_malformed_key_is_refused_without_being_shown(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """Le vrai httpx recopie dans son erreur l'en-tête qu'il refuse, donc la clé."""
+    import role_builder.services.transcription_validator as mod
+
+    real_client = httpx.AsyncClient
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.LocalProtocolError(f"Illegal header value {request.headers['authorization']!r}")
+
+    monkeypatch.setattr(
+        mod.httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(refuse), **kwargs),
+    )
+
+    result = await mod.validate_transcription_key("deepgram", key)
+
+    assert result["valid"] is False
+    assert result["error"] == "malformed key"
+
+
+async def test_network_error_does_not_repeat_its_details(monkeypatch: pytest.MonkeyPatch) -> None:
+    import role_builder.services.transcription_validator as mod
+
+    real_client = httpx.AsyncClient
+
+    def cut(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("détail avec cle-secrete")
+
+    monkeypatch.setattr(
+        mod.httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(cut), **kwargs),
+    )
+
+    result = await mod.validate_transcription_key("deepgram", "cle-secrete")
+
+    assert result["error"] == "http error: ConnectError"

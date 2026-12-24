@@ -560,3 +560,17 @@ async def test_file_outside_the_volume_or_missing_is_never_sent(
 def test_unknown_model_is_billed_at_the_highest_rate() -> None:
     assert assemblyai.cost_usd({"model": "universal-2", "duration_s": 3600}) == 0.15
     assert assemblyai.cost_usd({"model": "inconnu", "duration_s": 3600}) == 0.21
+
+
+async def test_a_job_still_being_closed_is_not_started_twice(
+    pool: asyncpg.Pool, remote: FakeAssemblyAI, tmp_path: Path
+) -> None:
+    """Rendu à la file par une clé refusée, il serait pris et payé par deux tâches à la fois."""
+    await add_key(pool)
+    job_id = await add_video(pool, tmp_path)
+    rates = {"assemblyai": 0.21}
+
+    assert await db_claim_next(rates, running=[job_id], pool=pool) is None
+    claim = await db_claim_next(rates, running=[], pool=pool)
+
+    assert claim is not None and claim["id"] == job_id

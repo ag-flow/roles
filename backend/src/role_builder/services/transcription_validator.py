@@ -57,8 +57,11 @@ async def validate_transcription_key(provider: str, api_key: str) -> dict[str, A
             resp = await client.get(config["url"], headers=headers)
     except httpx.TimeoutException:
         return {"valid": False, "error": "timeout", "balance_usd": None}
+    except (httpx.LocalProtocolError, UnicodeEncodeError):
+        return {"valid": False, "error": "malformed key", "balance_usd": None}
     except httpx.HTTPError as exc:
-        return {"valid": False, "error": f"http error: {exc}", "balance_usd": None}
+        # Le type seul : le texte peut recopier l'en-tête envoyé, donc la clé.
+        return {"valid": False, "error": f"http error: {type(exc).__name__}", "balance_usd": None}
 
     if resp.status_code in (401, 403):
         return {
@@ -137,6 +140,6 @@ async def fetch_balance(provider: str, api_key: str) -> float | None:
         log.warning(
             "transcription_validator.fetch_balance_failed",
             provider=provider,
-            error=str(exc),
+            error=type(exc).__name__,
         )
         return None

@@ -171,7 +171,11 @@ async def attempt(folder: Path) -> None:
     except (UpdateError, OSError) as exc:
         log.error("yt_dlp.update_failed", reason=str(exc), kept=runner.active.version)
     # Après la tentative : interrompue par un redéploiement, elle sera refaite.
-    (folder / STAMP).touch()
+    try:
+        (folder / STAMP).touch()
+    except OSError as exc:
+        # Non rattrapée, elle arrêterait la boucle pour de bon ; là, on réessaie dans une heure.
+        log.error("yt_dlp.stamp_failed", reason=str(exc))
 
 
 def is_due(folder: Path, *, now: datetime) -> bool:

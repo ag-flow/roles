@@ -79,6 +79,8 @@ _CLAIM = """
         LIMIT 1
     ) k
     WHERE j.status = 'pending'
+      -- Rendu à la file, mais sa tâche se termine encore : repris là, il serait payé deux fois.
+      AND j.id <> ALL($3::uuid[])
       AND r.status <> 'cancelled'
       AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= now())
     ORDER BY j.priority DESC, j.created_at

@@ -175,3 +175,16 @@ async def test_failed_update_is_reported_and_not_retried_the_same_week(
 
     assert "installation impossible : réseau" in capsys.readouterr().out
     assert not updater.is_due(tmp_path, now=datetime.now(UTC))
+
+
+async def test_unwritable_folder_does_not_stop_the_weekly_updates(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def install(_folder: Path) -> None:
+        raise updater.UpdateError("installation impossible")
+
+    monkeypatch.setattr(updater, "_install", install)
+
+    await updater.attempt(tmp_path / "absent")
+
+    assert "yt_dlp.stamp_failed" in capsys.readouterr().out
