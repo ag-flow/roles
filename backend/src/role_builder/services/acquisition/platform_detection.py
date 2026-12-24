@@ -46,7 +46,10 @@ def deduce_platform(url: str, *, platform_hint: str | None) -> str:
     # pour qu'une vraie chaîne non-URL reste INVALID_URL.
     if "//" not in url and "." in url.split("/", 1)[0]:
         url = "//" + url
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError as exc:  # hôte entre crochets mal formé
+        raise AcquisitionError("INVALID_URL", f"cannot parse URL: {url!r}") from exc
     if not parsed.netloc:
         raise AcquisitionError("INVALID_URL", f"cannot parse URL: {url!r}")
 

@@ -28,6 +28,7 @@ async def submit_acquisition(
     url: str,
     submitted_by: str,
     tenant_id: UUID,
+    user_id: UUID | None = None,
     platform: str | None = None,
     mode: str = "discover_only",
     filters: dict[str, Any] | None = None,
@@ -36,6 +37,9 @@ async def submit_acquisition(
     pool: asyncpg.Pool,
 ) -> dict[str, Any]:
     """Soumet une acquisition. Retourne `{request_key, status, platform, url}`.
+
+    `user_id` : propriétaire du travail ; None pour la passerelle MCP, dont le
+    jeton partagé n'identifie personne.
 
     Raises:
         AcquisitionError(INVALID_URL | UNSUPPORTED_PLATFORM)
@@ -48,7 +52,7 @@ async def submit_acquisition(
     resolve_item_filters(filters)
 
     credential = await credentials_helper.get_active_credential_for_platform(
-        resolved_platform, pool=pool
+        resolved_platform, user_id=user_id, pool=pool
     )
     # Sans compte, on tente en anonyme : il ne sert qu'aux vidéos restreintes.
     credentials_id = credential["id"] if credential else None
@@ -73,6 +77,7 @@ async def submit_acquisition(
         filters=filters,
         note=note,
         status="discovering",
+        user_id=user_id,
         pool=pool,
     )
 

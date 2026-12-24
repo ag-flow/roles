@@ -158,20 +158,21 @@ async def delete_credential(cred_id: UUID, *, pool: asyncpg.Pool) -> None:
 
 
 async def get_active_credential_for_platform(
-    platform: str, *, pool: asyncpg.Pool
+    platform: str, *, user_id: UUID | None = None, pool: asyncpg.Pool
 ) -> dict[str, Any] | None:
-    """Première credential active pour une plateforme, tous users confondus.
+    """Dernière credential active de cette personne pour une plateforme.
 
-    Utilisé par la façade MCP (roles__submit_acquisition, erreur
-    NO_CREDENTIALS) : MVP mono-tenant/mono-user, pas de filtre user_id ici.
+    Sans `user_id` (façade MCP, qui n'identifie personne) : tous comptes confondus.
+    Avec, jamais celle d'autrui : ses vidéos privées deviendraient lisibles.
     """
     query = (
         "SELECT * FROM user_credentials "
         "WHERE platform = $1 AND status = 'active' "
+        "AND ($2::uuid IS NULL OR user_id = $2) "
         "ORDER BY created_at DESC LIMIT 1"
     )
     async with pool.acquire() as conn:
-        row = await conn.fetchrow(query, platform)
+        row = await conn.fetchrow(query, platform, user_id)
     if row is None:
         return None
     return dict(row) if not isinstance(row, dict) else row

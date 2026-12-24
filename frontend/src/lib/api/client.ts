@@ -16,11 +16,20 @@ export class ApiError extends Error {
   }
 }
 
+const REASONS: Record<string, string> = {
+  UNSUPPORTED_PLATFORM: 'ce lien n’est ni YouTube, ni Instagram, ni TikTok',
+  INVALID_URL: 'ce lien n’est pas une adresse valide',
+};
+
 /** Message lisible d'un refus du backend. */
 export function describeError(e: unknown): string {
   if (!(e instanceof ApiError)) return String(e);
   try {
-    return `Refusé : ${(JSON.parse(e.body) as { detail: string }).detail}`;
+    const { detail } = JSON.parse(e.body) as { detail: unknown };
+    if (typeof detail === 'string') return `Refusé : ${detail}`;
+    const { code, message } = detail as { code?: string; message?: string };
+    const reason = (code && REASONS[code]) ?? message;
+    return reason ? `Refusé : ${reason}` : `Refusé (${e.status})`;
   } catch {
     return `Refusé (${e.status})`;
   }

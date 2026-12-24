@@ -1,0 +1,82 @@
+"""Schémas des travaux : soumission d'un lien et suivi (cadrage V3, décision 3)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
+
+from role_builder.schemas.text import require_printable
+
+JobStatus = Literal["in_progress", "succeeded", "completed_with_failures", "failed"]
+VideoStatus = Literal["in_progress", "succeeded", "failed"]
+VideoStep = Literal["waiting", "downloading", "audio_ready", "transcribing"]
+
+
+def _web_address(value: str) -> str:
+    """Complète le schéma et refuse tout autre que http(s).
+
+    L'adresse est ensuite affichée comme un lien : `javascript://youtube.com/`
+    porte un hôte accepté et s'exécuterait au clic.
+    """
+    if "://" not in value:
+        return f"https://{value}"
+    if not value.lower().startswith(("https://", "http://")):
+        raise ValueError("l'adresse doit commencer par https://")
+    return value
+
+
+class SubmitJobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+        AfterValidator(require_printable),
+        AfterValidator(_web_address),
+    ]
+
+
+class JobCounts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total: int
+    # Audio récupéré, transcription pas encore terminée.
+    audio_ready: int
+    succeeded: int
+    failed: int
+
+
+class Job(BaseModel):
+    """Un lien soumis et son avancement."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    url: str
+    platform: str
+    # Titre de la vidéo quand le lien n'en désigne qu'une.
+    title: str | None
+    status: JobStatus
+    error: str | None
+    counts: JobCounts
+    created_at: datetime
+
+
+class JobVideo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Identifiant à donner à GET /api/results/{id}.
+    id: UUID
+    url: str | None
+    title: str | None
+    duration_s: int | None
+    status: VideoStatus
+    step: VideoStep | None
+    error: str | None
+
+
+class JobDetail(Job):
+    videos: list[JobVideo]

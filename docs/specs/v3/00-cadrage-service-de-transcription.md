@@ -95,6 +95,12 @@ autant de fois qu'on veut. Deux conséquences :
 
 La soumission et la consommation existent **en MCP et en API REST**.
 
+**Livré le 2026-12-24 pour REST** : `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{id}`, avec
+des clés d'API personnelles. Deux points ouverts sont tranchés pour REST : la réponse a **une seule
+forme** (une liste de vidéos, d'un seul élément pour un lien de vidéo), et l'appelant est une
+**personne**, là où le MCP garde un jeton partagé. Écart avec la décision 2 : la liste porte aussi
+l'avancement de chaque vidéo, pour l'écran de suivi. Le webhook n'est pas fait.
+
 ### 9. docflow sort du flux de livraison
 
 Le résultat vit dans le service jusqu'à ce que l'appelant vienne le chercher. Le module ne dépose
@@ -305,6 +311,7 @@ La réponse change tout ce qui vient ensuite, y compris le sort des trois epics 
 
 ## Ce que ce cadrage ne décide pas
 
-Il ne décide rien sur le **frontend** (toujours « en sursis »), ni sur les **bugs ouverts** de
+Il ne décide rien sur le **frontend** (« en sursis », page « Travaux » et clés d'API exceptées,
+décidées le 2026-12-24), ni sur les **bugs ouverts** de
 l'audit du 2026-07-05 — BUG-01 et BUG-02 restent bloquants sur le pipeline actuel, et leur sort
 dépend de la tension C.

@@ -1,0 +1,119 @@
+"""Travaux d'une personne : soumission d'un lien et suivi, pour l'écran et l'API REST."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+import asyncpg
+
+from role_builder.db_helpers import acquisition_requests as ar
+from role_builder.db_helpers.jobs import db_get_job, db_list_jobs, db_list_videos
+from role_builder.schemas.jobs import Job, JobCounts, JobDetail, JobStatus, JobVideo, VideoStep
+from role_builder.services.acquisition.errors import AcquisitionError
+from role_builder.services.acquisition.status_shape import derive_display_status
+from role_builder.services.acquisition.submission import submit_acquisition
+
+CANCELLED = "CANCELLED"
+
+_STEPS: dict[str, VideoStep] = {
+    "downloading": "downloading",
+    "audio_ready": "audio_ready",
+    "queued_transcription": "audio_ready",
+    "transcribing": "transcribing",
+}
+
+
+async def submit_job(
+    url: str,
+    *,
+    user_id: UUID,
+    username: str,
+    tenant_id: UUID,
+    now: datetime,
+    pool: asyncpg.Pool,
+) -> Job:
+    """Enregistre le lien et rend le travail, sans attendre son traitement."""
+    submitted = await submit_acquisition(
+        url=url,
+        submitted_by=username,
+        user_id=user_id,
+        tenant_id=tenant_id,
+        mode="auto",
+        today=now.date(),
+        pool=pool,
+    )
+    request = await ar.get_by_key(submitted["request_key"], pool=pool)
+    if request is None:
+        raise RuntimeError(f"request {submitted['request_key']!r} vanished after insert")
+    return _job(await _require_job(request["id"], user_id=user_id, pool=pool))
+
+
+async def list_jobs(*, user_id: UUID, limit: int, pool: asyncpg.Pool) -> list[Job]:
+    return [_job(row) for row in await db_list_jobs(user_id=user_id, limit=limit, pool=pool)]
+
+
+async def get_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> JobDetail:
+    row = await _require_job(job_id, user_id=user_id, pool=pool)
+    videos = await db_list_videos(row["source_id"], pool=pool)
+    cancelled = row["status"] == "cancelled"
+    return JobDetail(
+        **_job(row).model_dump(), videos=[_video(v, cancelled=cancelled) for v in videos]
+    )
+
+
+async def _require_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> dict[str, Any]:
+    row = await db_get_job(job_id, user_id=user_id, pool=pool)
+    if row is None:
+        raise AcquisitionError("UNKNOWN_JOB", f"no job {str(job_id)!r}")
+    return row
+
+
+def _job(row: dict[str, Any]) -> Job:
+    status, error = _status(row)
+    return Job(
+        id=row["id"],
+        url=row["url"],
+        platform=row["platform"],
+        title=row["only_title"],
+        status=status,
+        error=error,
+        counts=JobCounts(
+            total=row["total"],
+            audio_ready=row["audio_ready"],
+            succeeded=row["transcribed"],
+            failed=row["failed"],
+        ),
+        created_at=row["created_at"],
+    )
+
+
+def _status(row: dict[str, Any]) -> tuple[JobStatus, str | None]:
+    counts = {"transcribed": row["transcribed"], "failed": row["failed"]}
+    shown = derive_display_status(row["status"], counts, selected_total=row["selected"])
+    if shown == "cancelled":
+        return "failed", CANCELLED
+    if shown == "failed":
+        return "failed", row["discover_error"]
+    if shown == "completed":
+        return "succeeded", None
+    if shown == "partially_failed":
+        # Un lien vers une seule vidéo EST cette vidéo : son échec est celui du
+        # travail. Sur une chaîne, `failed` ne vise que l'énumération.
+        if row["total"] == 1:
+            return "failed", row["only_error"]
+        return "completed_with_failures", None
+    return "in_progress", None
+
+
+def _video(row: dict[str, Any], *, cancelled: bool) -> JobVideo:
+    common = {key: row[key] for key in ("id", "url", "title", "duration_s")}
+    if row["status"] == "transcribed":
+        return JobVideo(**common, status="succeeded", step=None, error=None)
+    if row["status"] == "failed":
+        return JobVideo(**common, status="failed", step=None, error=row["error"])
+    if cancelled:
+        return JobVideo(**common, status="failed", step=None, error=CANCELLED)
+    step = "downloading" if row["downloading"] else _STEPS.get(row["status"], "waiting")
+    return JobVideo(**common, status="in_progress", step=step, error=None)

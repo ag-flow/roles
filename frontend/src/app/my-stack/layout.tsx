@@ -10,6 +10,7 @@ const TABS = [
   { href: '/my-stack/social-accounts', label: 'Comptes réseaux sociaux' },
   { href: '/my-stack/transcription-services', label: 'Services de transcription' },
   { href: '/my-stack/quotas', label: 'Quotas et garde-fous' },
+  { href: '/my-stack/api-keys', label: 'Clés d’API' },
 ];
 
 export default function MyStackLayout({ children }: { children: ReactNode }) {
@@ -40,6 +41,8 @@ export default function MyStackLayout({ children }: { children: ReactNode }) {
           borderBottom: '1px solid #e5e7eb',
           marginBottom: '1.5rem',
           gap: 0,
+          overflowX: 'auto',
+          overflowY: 'hidden',
         }}
       >
         {TABS.map((tab) => {

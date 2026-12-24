@@ -29,6 +29,7 @@ async def insert_request_with_retry(
     filters: dict[str, Any] | None,
     note: str | None,
     status: str,
+    user_id: UUID | None = None,
     pool: asyncpg.Pool,
 ) -> str:
     """Insère l'acquisition_request, retente avec un suffixe aléatoire sur collision."""
@@ -45,6 +46,7 @@ async def insert_request_with_retry(
                 filters=filters,
                 note=note,
                 status=status,
+                user_id=user_id,
                 pool=pool,
             )
         except asyncpg.UniqueViolationError:

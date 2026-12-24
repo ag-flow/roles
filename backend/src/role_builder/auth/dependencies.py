@@ -1,7 +1,7 @@
 """FastAPI dependencies pour l'auth (Keycloak OIDC + comptes locaux).
 
-Expose ``get_current_user``, qui valide l'access token Bearer et renvoie un
-``CurrentUser``. Trois modes :
+Expose ``get_current_user`` (session seule) et ``get_api_caller`` (session ou clé
+d'API), qui valident le Bearer et renvoient un ``CurrentUser``. Trois modes de session :
 
 1. ``settings.disable_auth=True`` → bypass total (tests/dev), retourne un user fixe.
 2. JWT issuer ``"agflow-roles-local-admin"`` → validation HS256 locale, puis
@@ -22,9 +22,11 @@ from fastapi import Header, HTTPException, status
 
 from role_builder.auth import local_admin
 from role_builder.auth.accounts import FIRST_ADMIN_ID
+from role_builder.auth.api_keys import hash_key, is_api_key
 from role_builder.auth.keycloak import InvalidTokenError, KeycloakValidator
 from role_builder.config import TENANT_ID_DEFAULT, settings
 from role_builder.db import db_pool
+from role_builder.db_helpers.api_keys import db_get_owner
 from role_builder.db_helpers.users import get_account_by_session
 
 
@@ -118,22 +120,52 @@ async def get_current_user(
     if settings.disable_auth:
         return _disabled_user()
 
-    if not authorization or not authorization.startswith("Bearer "):
+    token = _bearer_token(authorization)
+    # Refus explicite : une clé n'ouvre que les routes qui passent par
+    # `get_api_caller`, jamais les secrets, les comptes ni la gestion des clés.
+    if is_api_key(token):
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing Bearer token",
-            headers={"WWW-Authenticate": "Bearer"},
+            status_code=status.HTTP_403_FORBIDDEN, detail="API keys are not accepted here"
         )
-
-    token = authorization[len("Bearer ") :]
     try:
         return await _resolve_user(token)
     except InvalidTokenError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid token: {exc}",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from exc
+        raise _unauthorized(f"Invalid token: {exc}") from exc
+
+
+async def get_api_caller(
+    authorization: Annotated[str | None, Header()] = None,
+) -> CurrentUser:
+    """FastAPI dep des routes ouvertes aux programmes : clé d'API ou session."""
+    if settings.disable_auth:
+        return _disabled_user()
+
+    token = _bearer_token(authorization)
+    if not is_api_key(token):
+        return await get_current_user(authorization)
+    owner = await db_get_owner(hash_key(token), pool=db_pool.pool)
+    if owner is None:
+        raise _unauthorized("Unknown API key")
+    return CurrentUser(
+        user_id=owner["user_id"],
+        username=owner["username"],
+        email=None,
+        tenant_id=owner["tenant_id"],
+    )
+
+
+def _bearer_token(authorization: str | None) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise _unauthorized("Missing Bearer token")
+    return authorization[len("Bearer ") :]
+
+
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 async def authenticate_websocket(token: str | None) -> CurrentUser:

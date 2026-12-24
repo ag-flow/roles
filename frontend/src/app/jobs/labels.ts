@@ -1,0 +1,51 @@
+import type { Job, JobStatus, JobVideo, VideoStep } from '@/lib/api/jobs';
+
+export const REFRESH_MS = 5000;
+
+export const STATUS_LABELS: Record<JobStatus, string> = {
+  in_progress: 'En cours',
+  succeeded: 'Réussi',
+  completed_with_failures: 'Terminé avec des échecs',
+  failed: 'Échoué',
+};
+
+export const STATUS_COLORS: Record<JobStatus, string> = {
+  in_progress: '#1d4ed8',
+  succeeded: '#15803d',
+  completed_with_failures: '#b45309',
+  failed: '#b91c1c',
+};
+
+const STEP_LABELS: Record<VideoStep, string> = {
+  waiting: 'En attente de téléchargement',
+  downloading: 'Téléchargement de l’audio',
+  audio_ready: 'Audio récupéré, en attente de transcription',
+  transcribing: 'Transcription en cours',
+};
+
+export function describeFailure(error: string | null): string {
+  if (error === 'CANCELLED') return 'Annulé';
+  return error ?? 'Raison inconnue';
+}
+
+export function describeVideo(video: JobVideo): string {
+  if (video.status === 'succeeded') return 'Transcription prête';
+  if (video.status === 'failed') return describeFailure(video.error);
+  return STEP_LABELS[video.step ?? 'waiting'];
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+
+export function summarize(job: Job): string {
+  if (job.status === 'failed') return describeFailure(job.error);
+  const { total, audio_ready, succeeded, failed } = job.counts;
+  if (total === 0) return job.status === 'in_progress' ? 'Recherche des vidéos…' : 'Aucune vidéo';
+  return [
+    plural(total, 'vidéo', 'vidéos'),
+    audio_ready > 0 && plural(audio_ready, 'audio récupéré', 'audios récupérés'),
+    succeeded > 0 && plural(succeeded, 'transcrite', 'transcrites'),
+    failed > 0 && plural(failed, 'échec', 'échecs'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}

@@ -21,14 +21,26 @@ from role_builder.services.result_retention import retention_cutoff
 
 
 async def get_result(
-    item_id: UUID, *, tenant_id: UUID, now: datetime, pool: asyncpg.Pool
+    item_id: UUID,
+    *,
+    tenant_id: UUID,
+    user_id: UUID | None = None,
+    now: datetime,
+    pool: asyncpg.Pool,
 ) -> ItemResult:
-    """Rend l'état de l'item et son transcript s'il est disponible."""
+    """Rend l'état de l'item et son transcript s'il est disponible.
+
+    `user_id` : personne qui lit ; None pour la passerelle MCP, qui voit tout.
+    """
     item = await source_items_helper.get_by_id(item_id, pool=pool)
     # Même réponse pour « n'existe pas » et « appartient à un autre tenant » :
     # les distinguer révélerait l'existence de données d'autrui.
     if item is None or item["tenant_id"] != tenant_id:
-        raise AcquisitionError("UNKNOWN_ITEM", f"no item {str(item_id)!r}")
+        raise _unknown_item(item_id)
+    request = await ar.get_by_source_id(item["source_id"], pool=pool)
+    owner = request["user_id"] if request is not None else None
+    if user_id is not None and owner not in (None, user_id):
+        raise _unknown_item(item_id)
 
     status = item["status"]
     if status == "failed":
@@ -36,11 +48,14 @@ async def get_result(
     if status != "transcribed":
         # L'annulation porte sur la requête et ne touche pas les items : sans ce
         # détour, l'appelant interrogerait sans fin une vidéo abandonnée.
-        request = await ar.get_by_source_id(item["source_id"], pool=pool)
         if request is not None and request["status"] == "cancelled":
             return ItemResult(item_id=item_id, status="failed", error="CANCELLED")
         return ItemResult(item_id=item_id, status="in_progress")
     return await _resolve_available_result(item_id, tenant_id=tenant_id, now=now, pool=pool)
+
+
+def _unknown_item(item_id: UUID) -> AcquisitionError:
+    return AcquisitionError("UNKNOWN_ITEM", f"no item {str(item_id)!r}")
 
 
 async def _resolve_available_result(

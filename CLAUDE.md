@@ -78,6 +78,9 @@ un document docflow par vidéo*.
   encore un Docker du host piloté en **`DOCKER_HOST=ssh://`** — pas de mTLS, pas de socket monté ;
   la clé SSH est un **secret système** posé dans l'application (portée sans `user_id`,
   administrateur seulement, **écriture seule**). Non fait, à revoir avec la transcription.
+- **Un travail a un propriétaire** (`acquisition_requests.user_id`), qui seul le voit en REST. Les
+  **clés d'API** personnelles n'ouvrent que `/api/jobs` et `/api/results` (`get_api_caller`) ; toute
+  autre route garde `get_current_user`, qui les refuse.
 - Frontend Next.js 14 **en sursis** : ne rien y développer de nouveau sans décision de l'architecte.
 
 ### ⚠ Divergences assumées

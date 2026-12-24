@@ -23,10 +23,12 @@ from role_builder.mcp_server.auth_middleware import MCPAuthMiddleware
 from role_builder.mcp_server.server import mcp
 from role_builder.migrations import run_migrations
 from role_builder.routes import (
+    api_keys,
     apps,
     auth_local,
     credentials,
     health,
+    jobs,
     me,
     results,
     transcription_keys,
@@ -202,6 +204,8 @@ app.include_router(credentials.router, prefix="/api", tags=["credentials"])
 app.include_router(transcription_keys.router, prefix="/api", tags=["transcription-keys"])
 app.include_router(wallets.router, prefix="/api", tags=["wallets"])
 app.include_router(user_secrets.router, prefix="/api", tags=["secrets"])
+app.include_router(jobs.router, prefix="/api", tags=["jobs"])
+app.include_router(api_keys.router, prefix="/api", tags=["api-keys"])
 app.include_router(results.router, prefix="/api", tags=["results"])
 app.include_router(version_route.router, prefix="/api", tags=["version"])
 app.include_router(apps.router, prefix="/api", tags=["apps"])

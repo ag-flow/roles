@@ -1,5 +1,7 @@
 # BUG-54 — Le middleware redirige les appels API non authentifiés vers la page HTML de login
 
+> ✅ Corrigé le 2026-12-24 : sans session, `/api/*` répond 401 ; `/api/jobs` et `/api/results` laissent le backend vérifier la clé d'API.
+
 - **Zone** : frontend (en sursis) / middleware
 - **Fichier(s)** : `frontend/src/middleware.ts:5-8` et `:14` (matcher)
 - **Sévérité** : mineure

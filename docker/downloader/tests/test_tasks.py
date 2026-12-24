@@ -239,3 +239,23 @@ async def test_missing_volume_is_refused(fake_yt_dlp: Install, tmp_path: Path) -
     assert events[-2] == {"type": "error", "error": "volume audio absent du téléchargeur"}
     assert events[-1]["returncode"] == 2
     assert not (tmp_path / "absent").exists()  # noqa: ASYNC240
+
+
+async def test_link_of_a_video_in_a_playlist_lists_only_that_video(
+    fake_yt_dlp: Install, audio_dir: Path
+) -> None:
+    log = fake_yt_dlp('print(\'{"id": "abc", "webpage_url": "https://youtu.be/abc"}\')')
+
+    await _run(audio_dir, command="discover", url="https://www.youtube.com/watch?v=abc&list=PL1")
+
+    assert "--no-playlist" in log.read_text().splitlines()
+
+
+async def test_download_targets_the_requested_video(fake_yt_dlp: Install, audio_dir: Path) -> None:
+    log = fake_yt_dlp("out('mp3', b'x')")
+
+    events = await _run(audio_dir)
+
+    args = log.read_text().splitlines()
+    assert f"id='{events[-2]['item_id']}'" in args[args.index("--match-filters") + 1]
+    assert "--playlist-items" not in args

@@ -9,6 +9,16 @@ const BACKEND_URL =
   process.env.NEXT_PUBLIC_API_URL ??
   'http://localhost:8000';
 
+const NAV_LINK = {
+  padding: '0.5rem 1rem',
+  background: '#2563eb',
+  color: 'white',
+  borderRadius: 6,
+  textDecoration: 'none',
+  fontSize: '0.9rem',
+  fontWeight: 600,
+} as const;
+
 export default async function HomePage() {
   const session = await auth();
   const health = await fetchHealth(BACKEND_URL);
@@ -54,10 +64,9 @@ export default async function HomePage() {
       </header>
 
       <p style={{ color: '#555', marginBottom: '0.5rem' }}>
-        Stack d&apos;acquisition de corpus (YouTube / Instagram / TikTok). Le
-        pilotage se fait par conversation via la passerelle MCP&nbsp;;
-        l&apos;interface web ne sert qu&apos;à gérer ta stack (secrets, clés,
-        comptes).
+        Envoie le lien d&apos;une vidéo ou d&apos;une chaîne (YouTube, Instagram,
+        TikTok) et suis son avancement dans «&nbsp;Travaux&nbsp;». «&nbsp;Ma
+        stack&nbsp;» sert à gérer tes clés, tes comptes et tes secrets.
       </p>
       <p style={{ fontSize: '0.85rem', color: '#888', marginBottom: '2rem' }}>
         Backend{' '}
@@ -72,20 +81,8 @@ export default async function HomePage() {
       </p>
 
       <nav style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-        <Link
-          href="/my-stack"
-          style={{
-            padding: '0.5rem 1rem',
-            background: '#2563eb',
-            color: 'white',
-            borderRadius: 6,
-            textDecoration: 'none',
-            fontSize: '0.9rem',
-            fontWeight: 600,
-          }}
-        >
-          Ma stack
-        </Link>
+        <Link href="/jobs" style={NAV_LINK}>Travaux</Link>
+        <Link href="/my-stack" style={NAV_LINK}>Ma stack</Link>
       </nav>
     </main>
   );

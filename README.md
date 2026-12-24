@@ -11,6 +11,9 @@ Consommation via la passerelle MCP, namespace `roles__*`, en **ticket asynchrone
 `submit_acquisition` → `select_items` → `request_status` → `get_result` (par vidéo). Le résultat se
 lit aussi en REST : `GET /api/results/{item_id}`.
 
+Sans MCP : la page « Travaux », ou `POST /api/jobs` puis `GET /api/jobs/{id}` avec une clé d'API
+personnelle (`docs/operations/api-rest.md`).
+
 > **Refonte V2 (2026-07-04)** — le pipeline de synthèse (5 étages, Mistral), l'export ag.flow,
 > la publication GitHub et le chunking/pgvector sont **abandonnés** : `docs/specs/OBSOLETE.md`.
 

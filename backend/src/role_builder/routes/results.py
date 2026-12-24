@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from role_builder.auth.dependencies import CurrentUser, get_current_user
+from role_builder.auth.dependencies import CurrentUser, get_api_caller
 from role_builder.db import db_pool
 from role_builder.schemas.results import ItemResult
 from role_builder.services.acquisition.errors import AcquisitionError
@@ -25,12 +25,16 @@ _HTTP_STATUS_BY_CODE = {
 @router.get("/results/{item_id}")
 async def read_result(
     item_id: UUID,
-    user: Annotated[CurrentUser, Depends(get_current_user)],
+    user: Annotated[CurrentUser, Depends(get_api_caller)],
 ) -> ItemResult:
     """État d'une vidéo soumise et son transcript s'il est disponible."""
     try:
         return await get_result(
-            item_id, tenant_id=user.tenant_id, now=datetime.now(UTC), pool=db_pool.pool
+            item_id,
+            tenant_id=user.tenant_id,
+            user_id=user.user_id,
+            now=datetime.now(UTC),
+            pool=db_pool.pool,
         )
     except AcquisitionError as exc:
         raise HTTPException(

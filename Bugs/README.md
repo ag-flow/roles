@@ -10,7 +10,7 @@ Audit complet du dépôt par revue multi-agents (backend services, acquisition, 
 
 ## État des corrections (2026-07-06)
 
-**52 bugs corrigés sur 62** — les fichiers résolus sont dans [`fixed/`](fixed/).
+**54 bugs corrigés sur 62** — les fichiers résolus sont dans [`fixed/`](fixed/).
 
 - **Fable (1)** : BUG-22.
 - **Opus (17)** : BUG-04, 10, 11, 17, 18, 19, 23, 24, 32, 33, 34, 36, 42, 45, 48, 62 (+ BUG-20, 21 réglés via BUG-22).
@@ -33,7 +33,7 @@ Suite backend : **481 passed** (2 échecs préexistants `test_migration_0009`, s
 ## Index
 
 ### Critiques (le produit ne fonctionne pas en déploiement réel)
-- [BUG-01 — Payload download sans `items` : pipeline d'acquisition no-op marqué en succès](BUG-01-download-payload-sans-items.md) — Opus
+- [BUG-01 — Payload download sans `items` : pipeline d'acquisition no-op marqué en succès](fixed/BUG-01-download-payload-sans-items.md) — Opus
 - [BUG-02 — Backend conteneurisé sans CLI docker ni socket : aucun scraper/worker ne démarre](BUG-02-backend-sans-docker-cli.md) — Opus
 - [BUG-03 — Endpoint MCP réellement servi sur `/mcp/mcp`, pas `/mcp`](fixed/BUG-03-mcp-endpoint-double-prefixe.md) — Sonnet
 - [BUG-04 — Protection DNS-rebinding : 421 pour tout Host non-localhost (passerelle bloquée)](fixed/BUG-04-mcp-dns-rebinding-421.md) — Opus
@@ -106,7 +106,7 @@ Suite backend : **481 passed** (2 échecs préexistants `test_migration_0009`, s
 - [BUG-51 — `NEXT_PUBLIC_API_URL` inliné au build : WS/API pointent sur localhost:8000 du client](BUG-51-next-public-api-url-build.md) — Opus
 - [BUG-52 — `refreshToken` Keycloak exposé au JavaScript du navigateur via la session](BUG-52-refresh-token-expose.md) — Sonnet
 - [BUG-53 — Aucun refresh de token : session 30 jours avec un accessToken expiré en minutes](BUG-53-pas-de-refresh-token.md) — Opus
-- [BUG-54 — Le middleware redirige les appels API non authentifiés vers la page HTML de login](BUG-54-middleware-redirige-api.md) — Sonnet
+- [BUG-54 — Le middleware redirige les appels API non authentifiés vers la page HTML de login](fixed/BUG-54-middleware-redirige-api.md) — Sonnet
 - [BUG-55 — Timer de debounce de `KeySettings` jamais nettoyé au unmount](BUG-55-keysettings-timer.md) — Sonnet
 - [BUG-56 — Échec du login local-admin sans aucun feedback](BUG-56-login-sans-feedback.md) — Sonnet
 

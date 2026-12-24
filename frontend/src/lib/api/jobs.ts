@@ -1,0 +1,42 @@
+import { api } from './client';
+
+export type JobStatus = 'in_progress' | 'succeeded' | 'completed_with_failures' | 'failed';
+export type VideoStatus = 'in_progress' | 'succeeded' | 'failed';
+export type VideoStep = 'waiting' | 'downloading' | 'audio_ready' | 'transcribing';
+
+export interface Job {
+  id: string;
+  url: string;
+  platform: string;
+  title: string | null;
+  status: JobStatus;
+  error: string | null;
+  counts: { total: number; audio_ready: number; succeeded: number; failed: number };
+  created_at: string;
+}
+
+export interface JobVideo {
+  id: string;
+  url: string | null;
+  title: string | null;
+  duration_s: number | null;
+  status: VideoStatus;
+  step: VideoStep | null;
+  error: string | null;
+}
+
+export interface JobDetail extends Job {
+  videos: JobVideo[];
+}
+
+export async function listJobs(): Promise<Job[]> {
+  return api<Job[]>('/api/jobs');
+}
+
+export async function getJob(id: string): Promise<JobDetail> {
+  return api<JobDetail>(`/api/jobs/${id}`);
+}
+
+export async function submitJob(url: string): Promise<Job> {
+  return api<Job>('/api/jobs', { method: 'POST', body: JSON.stringify({ url }) });
+}

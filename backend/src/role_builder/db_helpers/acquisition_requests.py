@@ -16,8 +16,8 @@ import asyncpg
 _INSERT_SQL = """
     INSERT INTO acquisition_requests
         (request_key, tenant_id, submitted_by, kind, source_id, mode,
-         filters, note, status)
-    VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
+         filters, note, status, user_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)
     RETURNING id
 """
 
@@ -33,6 +33,7 @@ async def insert_request(
     filters: dict[str, Any] | None,
     note: str | None,
     status: str,
+    user_id: UUID | None = None,
     pool: asyncpg.Pool,
 ) -> UUID:
     """Insert une acquisition_request et retourne son id."""
@@ -48,6 +49,7 @@ async def insert_request(
             json.dumps(filters) if filters is not None else None,
             note,
             status,
+            user_id,
         )
     return new_id  # type: ignore[no-any-return]
 

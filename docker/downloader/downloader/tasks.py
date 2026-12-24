@@ -87,7 +87,15 @@ async def _discover(request: TaskRequest) -> AsyncIterator[Event]:
     if refusal:
         yield {"type": "error", "error": refusal}
         return
-    args = ["--flat-playlist", "--dump-json", "--playlist-end", str(request.max_items)]
+    args = [
+        "--flat-playlist",
+        # Une vidéo ouverte depuis une playlist porte l'adresse des deux : sans
+        # cette option, coller son lien prendrait toute la playlist.
+        "--no-playlist",
+        "--dump-json",
+        "--playlist-end",
+        str(request.max_items),
+    ]
     async for step in _supervise(request, args):
         if not isinstance(step, Result):
             yield step
@@ -150,12 +158,11 @@ async def _download(request: TaskRequest, audio_dir: Path) -> AsyncIterator[Even
         "--max-sleep-interval",
         "10",
         "--no-playlist",
-        # Une publication Instagram peut contenir plusieurs vidéos.
-        "--playlist-items",
-        "1",
         # Un direct ne se termine pas : il occuperait le service sans fin.
+        # L'identifiant désigne la bonne vidéo d'une publication Instagram qui en
+        # contient plusieurs : elles partagent toutes la même adresse.
         "--match-filters",
-        "!is_live",
+        f"!is_live & id='{request.item_id}'",
         "-f",
         PLATFORMS[request.platform].audio_format,
         "-x",

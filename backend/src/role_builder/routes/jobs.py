@@ -1,0 +1,54 @@
+"""Travaux : soumettre un lien et suivre son avancement (session ou clé d'API)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Annotated
+from uuid import UUID
+
+import structlog
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from role_builder.auth.dependencies import CurrentUser, get_api_caller
+from role_builder.db import db_pool
+from role_builder.schemas.jobs import Job, JobDetail, SubmitJobRequest
+from role_builder.services.acquisition.errors import AcquisitionError
+from role_builder.services.jobs import get_job, list_jobs, submit_job
+
+router = APIRouter()
+log = structlog.get_logger(__name__)
+
+Caller = Annotated[CurrentUser, Depends(get_api_caller)]
+
+
+@router.post("/jobs", status_code=status.HTTP_202_ACCEPTED)
+async def submit(request: SubmitJobRequest, user: Caller) -> Job:
+    """Soumet une vidéo ou une chaîne ; rend le travail sans attendre."""
+    try:
+        job = await submit_job(
+            request.url,
+            user_id=user.user_id,
+            username=user.username,
+            tenant_id=user.tenant_id,
+            now=datetime.now(UTC),
+            pool=db_pool.pool,
+        )
+    except AcquisitionError as exc:
+        raise HTTPException(status_code=400, detail=exc.to_dict()["error"]) from exc
+    log.info("job.submitted", job_id=str(job.id), platform=job.platform, user_id=str(user.user_id))
+    return job
+
+
+@router.get("/jobs")
+async def list_mine(user: Caller, limit: Annotated[int, Query(ge=1, le=100)] = 50) -> list[Job]:
+    """Travaux de l'appelant, du plus récent au plus ancien."""
+    return await list_jobs(user_id=user.user_id, limit=limit, pool=db_pool.pool)
+
+
+@router.get("/jobs/{job_id}")
+async def read(job_id: UUID, user: Caller) -> JobDetail:
+    """Un travail et l'avancement de chacune de ses vidéos."""
+    try:
+        return await get_job(job_id, user_id=user.user_id, pool=db_pool.pool)
+    except AcquisitionError as exc:
+        raise HTTPException(status_code=404, detail=exc.to_dict()["error"]) from exc
