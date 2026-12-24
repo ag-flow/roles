@@ -2,33 +2,25 @@
 
 - GET  /api/auth/bootstrap   → {"required": bool}
 - POST /api/auth/bootstrap   → 201 + jeton, 409 si un compte existe déjà
-- POST /api/auth/local-login → 200 + jeton, 401 si les identifiants sont faux
+- POST /api/auth/local-login → 200 + jeton, 401 si les identifiants sont faux,
+  429 si trop d'essais attendent déjà pour cet identifiant
 
 Tout répond 404 si ``settings.auth_local_enabled`` est false.
 """
 
 from __future__ import annotations
 
-import asyncio
-
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from role_builder.auth import accounts, local_admin
+from role_builder.auth import accounts, local_admin, login_throttle
 from role_builder.config import settings
 from role_builder.db import db_pool
 from role_builder.db_helpers import users as db_users
 from role_builder.db_helpers.users import Account
 
 log = structlog.get_logger(__name__)
-
-# Throttle anti-brute-force en mémoire (mono-process) : au-delà de N échecs,
-# un délai croissant est appliqué avant de répondre (BUG-41).
-_failed_attempts: dict[str, int] = {}
-_THROTTLE_AFTER = 3
-_BASE_DELAY_S = 0.5
-_MAX_DELAY_S = 8.0
 
 
 def _require_local_auth() -> None:
@@ -38,19 +30,6 @@ def _require_local_auth() -> None:
 
 
 router = APIRouter(dependencies=[Depends(_require_local_auth)])
-
-
-def _attempts_key(username: str) -> str:
-    # Le compte se retrouve sans égard à la casse : compter chaque graphie à part
-    # rendrait des essais sans délai à qui change une majuscule.
-    return username.strip().lower()
-
-
-def _throttle_delay(attempts_key: str) -> float:
-    count = _failed_attempts.get(attempts_key, 0)
-    if count < _THROTTLE_AFTER:
-        return 0.0
-    return min(_BASE_DELAY_S * 2 ** (count - _THROTTLE_AFTER), _MAX_DELAY_S)
 
 
 class LocalLoginRequest(BaseModel):
@@ -110,17 +89,20 @@ async def bootstrap(body: BootstrapRequest) -> LocalLoginResponse:
 @router.post("/auth/local-login", response_model=LocalLoginResponse)
 async def local_login(body: LocalLoginRequest) -> LocalLoginResponse:
     """Valide identifiant et mot de passe, et retourne un JWT local."""
-    account = await accounts.authenticate(body.username, body.password, pool=db_pool.pool)
-    if account is None:
-        # Délai croissant AVANT la réponse : freine le brute-force à haut débit.
-        attempts_key = _attempts_key(body.username)
-        await asyncio.sleep(_throttle_delay(attempts_key))
-        _failed_attempts[attempts_key] = _failed_attempts.get(attempts_key, 0) + 1
-        log.warning("local_admin.login_failed", username=body.username)
+    try:
+        async with login_throttle.attempt(body.username):
+            account = await accounts.authenticate(body.username, body.password, pool=db_pool.pool)
+            if account is None:
+                login_throttle.record_failure(body.username)
+            else:
+                login_throttle.record_success(body.username)
+    except login_throttle.TooManyAttemptsError as exc:
+        log.warning("local_admin.login_throttled", username=body.username)
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="invalid credentials",
-        )
-    _failed_attempts.pop(_attempts_key(body.username), None)  # reset sur succès
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="too many attempts"
+        ) from exc
+    if account is None:
+        log.warning("local_admin.login_failed", username=body.username)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid credentials")
     log.info("local_admin.login_succeeded", username=account.username)
     return _token_response(account)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from uuid import uuid4
 
@@ -113,7 +114,7 @@ async def test_changing_the_case_of_the_name_does_not_reset_the_delay(
     pool: asyncpg.Pool,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from role_builder.routes import auth_local
+    from role_builder.auth import login_throttle
 
     waited: list[float] = []
 
@@ -121,8 +122,8 @@ async def test_changing_the_case_of_the_name_does_not_reset_the_delay(
         waited.append(seconds)
 
     configure(monkeypatch)
-    monkeypatch.setattr(auth_local, "_failed_attempts", {})
-    monkeypatch.setattr(auth_local.asyncio, "sleep", sleep)
+    monkeypatch.setattr(login_throttle, "_failed_attempts", {})
+    monkeypatch.setattr(login_throttle.asyncio, "sleep", sleep)
     async with api(pool, monkeypatch) as http:
         await http.post("/api/auth/bootstrap", json=FORM)
         for name in ("gael", "Gael", "GAEL", "gAel"):
@@ -130,3 +131,51 @@ async def test_changing_the_case_of_the_name_does_not_reset_the_delay(
 
     assert waited[:3] == [0.0, 0.0, 0.0]
     assert waited[3] > 0
+
+
+async def test_attempts_sent_together_are_checked_one_by_one(
+    pool: asyncpg.Pool,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from role_builder.auth import accounts, login_throttle
+
+    waited: list[float] = []
+    checking = 0
+    together = 0
+    pause = asyncio.sleep
+    refused = asyncio.Event()
+
+    async def sleep(seconds: float) -> None:
+        waited.append(seconds)
+        await pause(0)
+
+    async def authenticate(*_args: object, **_kwargs: object) -> None:
+        nonlocal checking, together
+        checking += 1
+        together = max(together, checking)
+        await refused.wait()
+        checking -= 1
+
+    configure(monkeypatch)
+    monkeypatch.setattr(login_throttle, "_failed_attempts", {})
+    monkeypatch.setattr(accounts, "authenticate", authenticate)
+    async with api(pool, monkeypatch) as http:
+        await _register(http)
+        with monkeypatch.context() as patched:
+            patched.setattr(login_throttle.asyncio, "sleep", sleep)
+            attempts = [
+                asyncio.create_task(http.post(LOGIN, json={"username": "gael", "password": str(n)}))
+                for n in range(20)
+            ]
+            # Les cinq premiers attendent leur tour ; les autres sont refusés tout de suite.
+            async with asyncio.timeout(20):
+                while sum(attempt.done() for attempt in attempts) < 15:
+                    await pause(0.01)
+                refused.set()
+                answers = await asyncio.gather(*attempts)
+
+    codes = sorted(answer.status_code for answer in answers)
+    assert codes == [401] * 5 + [429] * 15
+    assert together == 1
+    assert sorted(waited) == [0.0, 0.0, 0.0, 0.5, 1.0]
+    assert login_throttle._queues == {}
