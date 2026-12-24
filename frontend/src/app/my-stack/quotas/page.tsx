@@ -37,7 +37,7 @@ export default function QuotasPage() {
         et reset automatiquement le 1er du mois.
       </p>
       {keys.map((k) => (
-        <QuotaForm key={k.id} keyData={k} onSaved={() => void mutate()} />
+        <QuotaForm key={k.id} keyData={k} onSaved={() => mutate()} />
       ))}
     </div>
   );

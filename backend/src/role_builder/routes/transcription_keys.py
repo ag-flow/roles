@@ -6,6 +6,7 @@ Routes :
 - PATCH  /api/transcription-keys/{key_id}
 - POST   /api/transcription-keys/{key_id}/test
 - PATCH  /api/transcription-keys/{key_id}/quota
+- POST   /api/transcription-keys/{key_id}/reset-spend
 - GET    /api/transcription-keys/{key_id}/usage
 - DELETE /api/transcription-keys/{key_id}
 
@@ -260,6 +261,21 @@ async def update_quota_endpoint(
     row = await keys_helper.get_key(key_id, user_id=user.user_id, pool=db_pool.pool)
     if row is None:
         raise HTTPException(status_code=500, detail="key vanished after quota update")
+    return TranscriptionKeyOut(**row)
+
+
+@router.post("/transcription-keys/{key_id}/reset-spend", response_model=TranscriptionKeyOut)
+async def reset_spend_endpoint(
+    key_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+) -> TranscriptionKeyOut:
+    """Remet à zéro la dépense du mois ; une clé arrêtée par son plafond repart."""
+    if not await keys_helper.db_reset_spend(key_id, user_id=user.user_id, pool=db_pool.pool):
+        raise HTTPException(status_code=404, detail="key not found")
+    log.info("transcription_keys.spend_reset", key_id=str(key_id), user_id=str(user.user_id))
+    row = await keys_helper.get_key(key_id, user_id=user.user_id, pool=db_pool.pool)
+    if row is None:
+        raise HTTPException(status_code=404, detail="key not found")
     return TranscriptionKeyOut(**row)
 
 

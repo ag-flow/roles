@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { updateQuota } from '@/lib/api/transcription-keys';
 import type { TranscriptionKey } from '@/lib/types';
+import { ResetSpendButton } from './ResetSpendButton';
 
 const PROVIDER_LABELS: Record<TranscriptionKey['provider'], string> = {
   'openai-whisper': 'OpenAI Whisper',
@@ -13,7 +14,7 @@ const PROVIDER_LABELS: Record<TranscriptionKey['provider'], string> = {
 
 interface Props {
   keyData: TranscriptionKey;
-  onSaved: () => void;
+  onSaved: () => Promise<unknown>;
 }
 
 export function QuotaForm({ keyData, onSaved }: Props) {
@@ -41,7 +42,7 @@ export function QuotaForm({ keyData, onSaved }: Props) {
     setSaving(true);
     try {
       await updateQuota(keyData.id, cap);
-      onSaved();
+      await onSaved();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -66,7 +67,11 @@ export function QuotaForm({ keyData, onSaved }: Props) {
   }
 
   return (
-    <div style={{ border: '1px solid #e5e7eb', borderRadius: 4, padding: 16 }}>
+    <div
+      role="group"
+      aria-label={PROVIDER_LABELS[keyData.provider]}
+      style={{ border: '1px solid #e5e7eb', borderRadius: 4, padding: 16 }}
+    >
       <div
         style={{
           display: 'flex',
@@ -79,9 +84,12 @@ export function QuotaForm({ keyData, onSaved }: Props) {
           <div style={{ fontWeight: 600 }}>{PROVIDER_LABELS[keyData.provider]}</div>
           <div style={{ fontSize: 13, color: '#6b7280' }}>{keyData.label ?? '(sans libellé)'}</div>
         </div>
-        <div style={{ fontSize: 13 }}>
-          <span style={{ fontWeight: 500 }}>${spend.toFixed(2)}</span>
-          {cap != null && <span style={{ color: '#6b7280' }}> / ${cap.toFixed(2)}</span>}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 12, fontSize: 13 }}>
+          <span>
+            <span style={{ fontWeight: 500 }}>{`$${spend.toFixed(2)}`}</span>
+            {cap != null && <span style={{ color: '#6b7280' }}> / ${cap.toFixed(2)}</span>}
+          </span>
+          <ResetSpendButton keyData={keyData} onReset={onSaved} />
         </div>
       </div>
 

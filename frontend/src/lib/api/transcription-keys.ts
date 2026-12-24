@@ -56,6 +56,10 @@ export async function updateQuota(
   });
 }
 
+export async function resetSpend(id: string): Promise<TranscriptionKey> {
+  return api<TranscriptionKey>(`/api/transcription-keys/${id}/reset-spend`, { method: 'POST' });
+}
+
 export async function getUsage(id: string): Promise<KeyUsage> {
   return api<KeyUsage>(`/api/transcription-keys/${id}/usage`);
 }

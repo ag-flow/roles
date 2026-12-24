@@ -280,6 +280,17 @@ async def increment_spend(key_id: UUID, amount_usd: float, *, pool: asyncpg.Pool
     return float(result)  # type: ignore[arg-type]
 
 
+async def db_reset_spend(key_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> bool:
+    """Remet à zéro la dépense du mois d'une clé ; False si elle n'est pas à cette personne."""
+    result = await pool.execute(
+        "UPDATE user_transcription_keys SET current_month_spend_usd = 0, updated_at = now() "
+        "WHERE id = $1 AND user_id = $2",
+        key_id,
+        user_id,
+    )
+    return result == "UPDATE 1"
+
+
 async def reset_monthly_spend_all(*, pool: asyncpg.Pool) -> int:
     """Remet à zéro les dépenses d'un mois passé ; sans effet si c'est déjà fait.
 
