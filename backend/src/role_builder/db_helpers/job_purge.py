@@ -6,6 +6,8 @@ from uuid import UUID
 
 import asyncpg
 
+from role_builder.db_helpers.twins import db_reopen_orphans
+
 
 class JobBusyError(Exception):
     """Un téléchargement ou une transcription de ce travail n'est pas fini."""
@@ -54,6 +56,7 @@ async def db_purge_job(
         if busy:
             raise JobBusyError
         await _count_unread_transcriptions(conn, source_id, usd_per_hour)
+        await db_reopen_orphans(source_id, conn=conn)
         await conn.execute("DELETE FROM acquisition_requests WHERE id = $1", job_id)
         # Emporte les vidéos, leurs jobs et leurs textes.
         await conn.execute("DELETE FROM sources WHERE id = $1", source_id)

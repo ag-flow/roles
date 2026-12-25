@@ -70,6 +70,7 @@ async def get_result(
     (`next_offset` à redonner dans `offset`, null à la fin) ; tant que `searching` est vrai, cette
     liste s'allonge encore. Pour une vidéo : son `status` et,
     une fois `succeeded`, son texte dans `result.segments`, lisible jusqu'à `expires_at`.
+    `duplicate` : même vidéo prise sur un autre réseau, à lire avec l'id `duplicate_of`.
     """
     caller = caller_of(ctx)
     try:

@@ -34,6 +34,7 @@ from role_builder.services.downloader_client import (
     run_task,
 )
 from role_builder.services.event_handlers import SearchCancelledError, handle_scraper_event
+from role_builder.services.twins import settle_twins
 
 log = structlog.get_logger(__name__)
 
@@ -153,6 +154,7 @@ class ScraperOrchestrator:
                 await _wait(stop_event, pause)
                 continue
             try:
+                await self._settle_twins()
                 job = await sj.claim_next_pending_job(self._worker_id, pool=self._pool)
             except Exception:  # noqa: BLE001 — la boucle doit survivre à une erreur DB
                 log.exception("orchestrator.claim_error", worker_id=self._worker_id)
@@ -183,6 +185,13 @@ class ScraperOrchestrator:
             self._semaphore.release()
 
     # --- internals -------------------------------------------------------
+
+    async def _settle_twins(self) -> None:
+        """Écarte les doublons, sans jamais arrêter la file : au pire, l'un d'eux est repayé."""
+        try:
+            await settle_twins(pool=self._pool)
+        except Exception:  # noqa: BLE001 — les téléchargements comptent plus que les doublons
+            log.exception("orchestrator.twins_error")
 
     async def _pause_needed(self) -> float:
         """Secondes à attendre avant de prendre une vidéo : panne récente ou disque inutilisable.

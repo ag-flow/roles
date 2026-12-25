@@ -119,6 +119,7 @@ async def test_video_follows_its_steps(
         "transcribed_by": None,
         "account_id": None,
         "is_next": False,
+        "original": None,
     }
 
 
@@ -263,6 +264,7 @@ async def test_channel_status_sums_up_its_videos(
         "audio_ready": statuses.count("queued_transcription"),
         "succeeded": statuses.count("transcribed"),
         "failed": statuses.count("failed"),
+        "duplicates": 0,
     }
 
 
@@ -445,7 +447,9 @@ async def test_retry_downloads_only_the_failed_videos(
     job = (await client.post(f"/api/jobs/{job_id}/retry")).json()
 
     assert job["status"] == "in_progress"
-    assert job["counts"] == {"total": 3, "audio_ready": 0, "succeeded": 1, "failed": 0}
+    assert job["counts"] == {
+        "total": 3, "audio_ready": 0, "succeeded": 1, "failed": 0, "duplicates": 0,
+    }  # fmt: skip
     queued = await pool.fetch(
         "SELECT i.platform_item_id FROM scraping_jobs j "
         "JOIN source_items i ON i.id = j.source_item_id WHERE j.status = 'pending'"

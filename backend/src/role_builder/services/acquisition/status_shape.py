@@ -25,6 +25,7 @@ def fold_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
         "downloaded": 0,
         "transcribed": 0,
         "failed": 0,
+        "duplicates": 0,
     }
     for row in rows:
         status, selected, n = row["status"], row["selected"], row["n"]
@@ -39,6 +40,8 @@ def fold_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
             counts["transcribed"] += n
         if status == "failed":
             counts["failed"] += n
+        if status == "duplicate":
+            counts["duplicates"] += n
     return counts
 
 
@@ -56,7 +59,7 @@ def derive_display_status(stored_status: str, counts: dict[str, int], *, selecte
     if selected_total == 0:
         return "completed"
 
-    finished = counts["transcribed"] + counts["failed"]
+    finished = counts["transcribed"] + counts["failed"] + counts["duplicates"]
     if finished >= selected_total:
         return "partially_failed" if counts["failed"] > 0 else "completed"
     return "acquiring"

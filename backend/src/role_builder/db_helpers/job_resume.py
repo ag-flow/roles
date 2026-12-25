@@ -12,7 +12,8 @@ from role_builder.db_helpers.account_calls import db_lift_pauses
 # Vidéos laissées en plan par la pause. `CANCELLED` : versions précédentes, qui
 # marquaient en échec celles dont l'audio attendait sa transcription.
 _UNFINISHED = """
-    (i.status NOT IN ('transcribed', 'failed') OR (i.status = 'failed' AND i.error = 'CANCELLED'))
+    (i.status NOT IN ('transcribed', 'failed', 'duplicate')
+     OR (i.status = 'failed' AND i.error = 'CANCELLED'))
 """
 
 

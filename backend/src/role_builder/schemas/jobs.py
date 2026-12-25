@@ -12,7 +12,7 @@ from role_builder.schemas.rate_limit import SetRateLimit
 from role_builder.schemas.text import require_printable
 
 JobStatus = Literal["in_progress", "succeeded", "completed_with_failures", "failed"]
-VideoStatus = Literal["in_progress", "succeeded", "failed"]
+VideoStatus = Literal["in_progress", "succeeded", "failed", "duplicate"]
 VideoStep = Literal["waiting", "downloading", "audio_ready", "transcribing"]
 
 
@@ -52,6 +52,8 @@ class JobCounts(BaseModel):
     audio_ready: int
     succeeded: int
     failed: int
+    # Écartées : la même vidéo est prise sur un autre réseau.
+    duplicates: int
 
 
 class Job(BaseModel):
@@ -80,6 +82,18 @@ class Job(BaseModel):
     created_at: datetime
 
 
+class OriginalVideo(BaseModel):
+    """Vidéo gardée à la place d'un doublon."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Identifiant à donner à GET /api/results/{id}.
+    id: UUID
+    platform: str
+    url: str
+    transcribed: bool
+
+
 class JobVideo(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -97,6 +111,8 @@ class JobVideo(BaseModel):
     account_id: UUID | None = None
     # Prochaine vidéo du travail à être téléchargée ; une seule au plus.
     is_next: bool = False
+    # Pour un doublon ; None si le travail de l'original a été purgé.
+    original: OriginalVideo | None = None
 
 
 class JobDetail(Job):

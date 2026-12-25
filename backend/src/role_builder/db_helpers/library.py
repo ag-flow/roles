@@ -26,14 +26,16 @@ _VIDEOS = """
                     CASE WHEN EXISTS (SELECT 1 FROM transcription_results t
                                        WHERE t.source_item_id = i.id AND t.created_at >= $2)
                          THEN 'succeeded' ELSE 'expired' END
+                WHEN i.status = 'duplicate' THEN 'duplicate'
                 WHEN i.status = 'failed' OR r.status IN ('cancelled', 'failed') THEN 'failed'
                 ELSE 'in_progress' END AS status,
-           CASE WHEN i.status = 'transcribed' THEN NULL
+           CASE WHEN i.status IN ('transcribed', 'duplicate') THEN NULL
                 WHEN i.status = 'failed' THEN i.error
                 WHEN r.status = 'cancelled' THEN 'CANCELLED'
                 WHEN r.status = 'failed' THEN 'SEARCH_FAILED' END AS error,
            i.published_at, i.list_rank, i.id,
-           COALESCE(i.exact_published_at, i.published_at) AS shown_at
+           COALESCE(i.exact_published_at, i.published_at) AS shown_at,
+           i.duplicate_of
     FROM acquisition_requests r
     JOIN sources s ON s.id = r.source_id
     JOIN source_items i ON i.source_id = r.source_id
@@ -49,7 +51,7 @@ _LINKS_WITHOUT_VIDEO = """
                     (SELECT j.error FROM scraping_jobs j
                       WHERE j.source_id = s.id AND j.command = 'discover' AND j.status = 'failed'
                       ORDER BY j.created_at DESC LIMIT 1) END,
-           NULL::timestamptz, NULL::integer, r.id, NULL::timestamptz
+           NULL::timestamptz, NULL::integer, r.id, NULL::timestamptz, NULL::uuid
     FROM acquisition_requests r
     JOIN sources s ON s.id = r.source_id
     WHERE r.user_id = $1

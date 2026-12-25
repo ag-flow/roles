@@ -33,6 +33,7 @@ def test_fold_counts_empty_rows() -> None:
         "downloaded": 0,
         "transcribed": 0,
         "failed": 0,
+        "duplicates": 0,
     }
 
 

@@ -1,4 +1,5 @@
 import type { Job, JobStatus, JobVideo, VideoStatus, VideoStep } from '@/lib/api/jobs';
+import { PLATFORM_LABELS } from '@/lib/account-names';
 import { SECRET_TYPE_LABELS } from '@/lib/api/secrets';
 
 export const REFRESH_MS = 5000;
@@ -27,10 +28,14 @@ export function describeStatus(job: Job): { label: string; color: string } {
   return { label: STATUS_LABELS[job.status], color: STATUS_COLORS[job.status] };
 }
 
+/** Une couleur à part : un doublon n'est ni un échec, ni un texte obtenu ici. */
+export const DUPLICATE_COLOR = '#7c3aed';
+
 const VIDEO_COLORS: Record<VideoStatus, string> = {
   in_progress: '#6b7280',
   succeeded: '#15803d',
   failed: '#b91c1c',
+  duplicate: DUPLICATE_COLOR,
 };
 
 /** En gras : la vidéo en cours de téléchargement et la suivante, à repérer dans la liste. */
@@ -64,7 +69,7 @@ export function retryLabel(job: Job): string | null {
 
 /** Une vidéo en pause, ou laissée par une recherche ratée, se relance avec tout son travail. */
 export function canRetryVideo(job: Job, video: JobVideo): boolean {
-  return video.status === 'failed' && !isPaused(job) && !['CANCELLED', 'SEARCH_FAILED'].includes(video.error ?? '');
+  return ['failed', 'duplicate'].includes(video.status) && !isPaused(job) && !['CANCELLED', 'SEARCH_FAILED'].includes(video.error ?? '');
 }
 
 /** Le rythme n'a de sens que sur une chaîne dont il reste des vidéos à prendre. */
@@ -79,21 +84,34 @@ export function describeVideo(video: JobVideo): string {
     const labels: Record<string, string> = SECRET_TYPE_LABELS;
     return `Transcrite par ${labels[service] ?? service}`;
   }
+  if (video.status === 'duplicate') return describeDuplicate(video);
   if (video.status === 'failed') return describeFailure(video.error);
   return STEP_LABELS[video.step ?? 'waiting'];
+}
+
+function describeDuplicate({ original }: JobVideo): string {
+  if (!original) return 'Même vidéo déjà prise sur un autre réseau, purgée depuis';
+  const state = original.transcribed ? 'déjà transcrite' : 'prise';
+  return `Même vidéo ${state} sur ${platformLabel(original.platform)}`;
+}
+
+export function platformLabel(platform: string): string {
+  const labels: Record<string, string> = PLATFORM_LABELS;
+  return labels[platform] ?? platform;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
 export function summarize(job: Job): string {
   if (job.status === 'failed' && !isPaused(job)) return describeFailure(job.error);
-  const { total, audio_ready, succeeded, failed } = job.counts;
+  const { total, audio_ready, succeeded, failed, duplicates } = job.counts;
   if (total === 0) return job.status === 'in_progress' ? 'Recherche des vidéos…' : 'Aucune vidéo';
   if (job.searching) return `${plural(total, 'vidéo trouvée', 'vidéos trouvées')}, recherche en cours…`;
   return [
     plural(total, 'vidéo', 'vidéos'),
     audio_ready > 0 && plural(audio_ready, 'audio récupéré', 'audios récupérés'),
     succeeded > 0 && plural(succeeded, 'transcrite', 'transcrites'),
+    duplicates > 0 && plural(duplicates, 'doublon', 'doublons'),
     failed > 0 && plural(failed, 'échec', 'échecs'),
   ]
     .filter(Boolean)

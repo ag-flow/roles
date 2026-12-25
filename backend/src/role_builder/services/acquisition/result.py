@@ -51,6 +51,8 @@ async def get_result(
     status = item["status"]
     if status == "failed":
         return ItemResult(item_id=item_id, status="failed", error=item["error"])
+    if status == "duplicate":
+        return ItemResult(item_id=item_id, status="duplicate", duplicate_of=item["duplicate_of"])
     if status != "transcribed":
         # L'arrêt porte sur la requête et ne touche pas les items : sans ce
         # détour, l'appelant interrogerait sans fin une vidéo abandonnée.

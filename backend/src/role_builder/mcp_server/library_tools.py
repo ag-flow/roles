@@ -37,7 +37,8 @@ async def list_videos(
 
     Chaque vidéo porte son adresse, sa date, son `status` et sa `key`, à donner à roles__get_results.
     `status` : `in_progress`, `succeeded` (texte à lire), `failed` (raison dans `error`,
-    `CANCELLED` si le travail est en pause) ou `expired` (texte effacé). Sans `key`, le lien
+    `CANCELLED` si le travail est en pause) `expired` (texte effacé)
+    ou `duplicate` (même vidéo prise sur un autre réseau : lire la clé `duplicate_of`). Sans `key`, le lien
     n'a encore donné aucune vidéo. `creator` null : producteur inconnu.
     Pages de 100 vidéos : redonner `next_cursor` dans `cursor`, avec les mêmes filtres ; null à
     la fin. `counts` compte toutes les vidéos demandées, pas seulement celles de la page.

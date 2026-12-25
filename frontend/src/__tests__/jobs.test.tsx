@@ -5,7 +5,7 @@ import { NextDownload } from '@/app/jobs/NextDownload';
 import JobsPage from '@/app/jobs/page';
 import type { Job } from '@/lib/api/jobs';
 
-const COUNTS = { total: 1, audio_ready: 0, succeeded: 0, failed: 0 };
+const COUNTS = { total: 1, audio_ready: 0, succeeded: 0, failed: 0, duplicates: 0 };
 const JOB: Job = {
   id: 'j1', url: 'https://www.youtube.com/@chaine', platform: 'youtube', title: null,
   status: 'in_progress', error: null, counts: COUNTS, created_at: '2026-12-24T10:00:00Z',
@@ -15,6 +15,7 @@ const JOB: Job = {
 const VIDEO = {
   id: 'v1', url: 'https://youtu.be/v1', title: 'Première', duration_s: 60,
   status: 'in_progress', step: 'audio_ready', error: null, transcribed_by: null, account_id: null as string | null, is_next: false,
+  original: null,
 };
 const calls: { method: string; url: string; body: unknown }[] = [];
 let jobs: Job[] = [];
@@ -113,7 +114,7 @@ describe('Travaux', () => {
   it('résume une chaîne et donne la raison de chaque échec', async () => {
     jobs = [{
       ...JOB, status: 'completed_with_failures',
-      counts: { total: 3, audio_ready: 0, succeeded: 2, failed: 1 },
+      counts: { total: 3, audio_ready: 0, succeeded: 2, failed: 1, duplicates: 0 },
     }];
     videos = [{ ...VIDEO, status: 'failed', step: null, error: 'vidéo privée' }];
     open();
@@ -124,7 +125,7 @@ describe('Travaux', () => {
   });
 
   it('replie un travail sur ses commandes et une barre d’avancement', async () => {
-    jobs = [{ ...JOB, counts: { total: 255, audio_ready: 0, succeeded: 23, failed: 3 } }];
+    jobs = [{ ...JOB, counts: { total: 255, audio_ready: 0, succeeded: 23, failed: 3, duplicates: 0 } }];
     open();
     expect(await screen.findByText('Première')).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
@@ -300,6 +301,36 @@ describe('Travaux', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Relancer cette vidéo' }));
 
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: '/api/jobs/j1/videos/v2/retry', body: undefined }));
+  });
+
+  it('montre un doublon, la vidéo gardée et son texte', async () => {
+    jobs = [{ ...JOB, platform: 'tiktok', status: 'succeeded', counts: { ...COUNTS, total: 3, duplicates: 2 } }];
+    videos = [
+      { ...VIDEO, id: 'v2', title: 'Recopiée', status: 'duplicate', step: null, original: { id: 'v1', platform: 'instagram', url: 'https://www.instagram.com/v/1', transcribed: true } },
+    ];
+    open();
+
+    expect(await screen.findByText('Doublon')).toBeInTheDocument();
+    expect(screen.getByText('Même vidéo déjà transcrite sur Instagram')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Voir la vidéo Instagram' })).toHaveAttribute('href', 'https://www.instagram.com/v/1');
+    expect(screen.getByText(/3 vidéos · 2 doublons/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Lire le texte' }));
+    expect(await screen.findByText('Bonjour à tous. Bienvenue.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Transcrire quand même' }));
+    await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: '/api/jobs/j1/videos/v2/retry', body: undefined }));
+  });
+
+  it.each([
+    [{ id: 'v1', platform: 'instagram', url: 'https://www.instagram.com/v/1', transcribed: false }, 'Même vidéo prise sur Instagram'],
+    [null, 'Même vidéo déjà prise sur un autre réseau, purgée depuis'],
+  ])('ne propose pas de texte tant que la vidéo gardée n’en a pas', async (original, label) => {
+    jobs = [JOB];
+    videos = [{ ...VIDEO, status: 'duplicate', step: null, original }];
+    open();
+
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lire le texte' })).not.toBeInTheDocument();
   });
 
   it('dit pourquoi la relance d’une vidéo est refusée', async () => {

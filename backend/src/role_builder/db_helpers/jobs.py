@@ -20,7 +20,7 @@ _SELECT_JOBS = f"""
     SELECT r.id, r.tenant_id, r.request_key, r.status, r.created_at, r.source_id, s.url, s.platform,
            s.status = 'discovered' AS search_completed,
            s.rate_limit_jobs, s.rate_limit_period_s,
-           v.total, v.selected, v.audio_ready, v.transcribed, v.failed,
+           v.total, v.selected, v.audio_ready, v.transcribed, v.failed, v.duplicates,
            v.only_title, v.only_error,
            (SELECT j.error FROM scraping_jobs j
              WHERE j.source_id = r.source_id AND j.command = 'discover' AND j.status = 'failed'
@@ -56,6 +56,7 @@ _SELECT_JOBS = f"""
                    ('audio_ready', 'queued_transcription', 'transcribing')) AS audio_ready,
                count(*) FILTER (WHERE i.status = 'transcribed') AS transcribed,
                count(*) FILTER (WHERE i.status = 'failed') AS failed,
+               count(*) FILTER (WHERE i.status = 'duplicate') AS duplicates,
                CASE WHEN count(*) = 1 THEN min(i.title) END AS only_title,
                CASE WHEN count(*) = 1 THEN min(i.error) END AS only_error
         FROM source_items i WHERE i.source_id = r.source_id
@@ -131,10 +132,15 @@ async def db_list_videos(source_id: UUID, *, pool: asyncpg.Pool) -> list[dict[st
                         WHERE j.source_item_id = i.id AND j.command = 'download'
                           AND j.status = 'processing') AS downloading,
                EXISTS (SELECT 1 FROM next_download n WHERE n.source_item_id = i.id) AS is_next,
-               t.provider_used AS transcribed_by, d.credentials_id AS account_id
+               t.provider_used AS transcribed_by, d.credentials_id AS account_id,
+               o.id AS original_id, os.platform AS original_platform,
+               COALESCE(o.url, os.url) AS original_url,
+               o.status = 'transcribed' AS original_transcribed
         FROM source_items i
         LEFT JOIN transcribed t ON t.source_item_id = i.id
         LEFT JOIN downloaded d ON d.source_item_id = i.id
+        LEFT JOIN source_items o ON o.id = i.duplicate_of
+        LEFT JOIN sources os ON os.id = o.source_id
         WHERE i.source_id = $1
         ORDER BY {VIDEO_ORDER}
         """,
@@ -153,7 +159,7 @@ async def db_retry_job(
     """Remet en file ce qui a échoué : la recherche des vidéos, sinon les vidéos.
 
     `video_id` : cette vidéo seulement, avant toutes les autres ; sans effet si c'est la
-    recherche qui a échoué.
+    recherche qui a échoué. Un doublon demandé ainsi ne sera plus écarté.
 
     Rend le nombre de tâches relancées ; 0 si rien n'a échoué ou si le travail est
     annulé. C'est le changement d'état qui décide : deux appels simultanés ne
@@ -196,11 +202,14 @@ async def db_retry_job(
             """
             WITH reset AS (
                 UPDATE source_items i
-                SET status = 'pending_download', error = NULL, updated_at = now()
+                SET status = 'pending_download', error = NULL, duplicate_of = NULL,
+                    not_duplicate = i.not_duplicate OR i.status = 'duplicate', updated_at = now()
                 FROM acquisition_requests r
                 WHERE r.id = $1 AND r.status <> 'cancelled'
-                  AND i.source_id = r.source_id AND i.status = 'failed'
-                  AND ($3::uuid IS NULL OR (i.id = $3 AND r.status <> 'failed'))
+                  AND i.source_id = r.source_id
+                  AND ((i.status = 'failed' AND $3::uuid IS NULL)
+                       OR (i.status IN ('failed', 'duplicate') AND i.id = $3
+                           AND r.status <> 'failed'))
                 RETURNING i.id, i.source_id, i.tenant_id
             )
             INSERT INTO scraping_jobs

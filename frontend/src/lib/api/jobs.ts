@@ -2,7 +2,7 @@ import type { RateLimit } from '@/lib/types';
 import { api } from './client';
 
 export type JobStatus = 'in_progress' | 'succeeded' | 'completed_with_failures' | 'failed';
-export type VideoStatus = 'in_progress' | 'succeeded' | 'failed';
+export type VideoStatus = 'in_progress' | 'succeeded' | 'failed' | 'duplicate';
 export type VideoStep = 'waiting' | 'downloading' | 'audio_ready' | 'transcribing';
 
 export interface Job extends RateLimit {
@@ -14,12 +14,20 @@ export interface Job extends RateLimit {
   /** La recherche des vidéos dure encore : leur liste s'allonge. */
   searching: boolean;
   error: string | null;
-  counts: { total: number; audio_ready: number; succeeded: number; failed: number };
+  counts: { total: number; audio_ready: number; succeeded: number; failed: number; duplicates: number };
   /** Au plus tôt, selon le rythme ; null si rien n'attend ou si tout est suspendu. */
   next_download_at: string | null;
   /** Une chaîne plus ancienne de la même plateforme passe avant. */
   waiting_for_previous: boolean;
   created_at: string;
+}
+
+/** Vidéo gardée à la place d'un doublon, sur un autre réseau. */
+export interface OriginalVideo {
+  id: string;
+  platform: string;
+  url: string;
+  transcribed: boolean;
 }
 
 export interface JobVideo {
@@ -36,6 +44,8 @@ export interface JobVideo {
   account_id: string | null;
   /** Prochaine vidéo du travail à être téléchargée. */
   is_next: boolean;
+  /** Pour un doublon ; null si le travail de l'original a été purgé. */
+  original: OriginalVideo | null;
 }
 
 export interface JobDetail extends Job {

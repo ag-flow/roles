@@ -34,7 +34,7 @@ TEXT_BLOCK = 10
 MAX_BLOCK_CHARS = 60_000
 # Rendu pour toute vidéo de la personne, qu'elle ait ou non un texte.
 _KNOWN = (
-    "status", "error", "creator", "platform", "url", "title", "caption",
+    "status", "error", "duplicate_of", "creator", "platform", "url", "title", "caption",
 )  # fmt: skip
 _PLACE: TypeAdapter[Place] = TypeAdapter(Place)
 

@@ -30,6 +30,7 @@ from role_builder.schemas.jobs import (
     JobDetail,
     JobStatus,
     JobVideo,
+    OriginalVideo,
     SetPaceRequest,
     VideoStep,
 )
@@ -194,6 +195,7 @@ def _job(row: dict[str, Any]) -> Job:
             audio_ready=row["audio_ready"],
             succeeded=row["transcribed"],
             failed=row["failed"],
+            duplicates=row["duplicates"],
         ),
         rate_limit_jobs=row["rate_limit_jobs"],
         rate_limit_period_s=row["rate_limit_period_s"],
@@ -205,6 +207,7 @@ def _job(row: dict[str, Any]) -> Job:
 
 def _status(row: dict[str, Any]) -> tuple[JobStatus, str | None]:
     counts = {"transcribed": row["transcribed"], "failed": row["failed"]}
+    counts["duplicates"] = row["duplicates"]
     shown = derive_display_status(row["status"], counts, selected_total=row["selected"])
     if shown == "cancelled":
         return "failed", CANCELLED
@@ -233,6 +236,10 @@ def _video(row: dict[str, Any], *, abandoned: str | None) -> JobVideo:
         )
     if row["status"] == "failed":
         return JobVideo(**common, status="failed", step=None, error=row["error"])
+    if row["status"] == "duplicate":
+        return JobVideo(
+            **common, status="duplicate", step=None, error=None, original=_original(row)
+        )
     if row["status"] == "pending_download" and not row["downloading"]:
         # Le compte d'un essai précédent : le prochain ne sera pas forcément le même.
         common["account_id"] = None
@@ -241,4 +248,15 @@ def _video(row: dict[str, Any], *, abandoned: str | None) -> JobVideo:
     step = "downloading" if row["downloading"] else _STEPS.get(row["status"], "waiting")
     return JobVideo(
         **common, status="in_progress", step=step, error=None, is_next=row["is_next"]
+    )
+
+
+def _original(row: dict[str, Any]) -> OriginalVideo | None:
+    if row["original_id"] is None:
+        return None
+    return OriginalVideo(
+        id=row["original_id"],
+        platform=row["original_platform"],
+        url=row["original_url"],
+        transcribed=row["original_transcribed"],
     )

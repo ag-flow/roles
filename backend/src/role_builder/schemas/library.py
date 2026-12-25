@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict
 
 PlatformName = Literal["youtube", "instagram", "tiktok"]
 # `expired` : transcrite, mais le texte a dépassé sa durée de conservation.
-LibraryStatus = Literal["in_progress", "succeeded", "failed", "expired"]
+LibraryStatus = Literal["in_progress", "succeeded", "failed", "expired", "duplicate"]
 
 
 class ListedVideo(BaseModel):
@@ -24,6 +24,8 @@ class ListedVideo(BaseModel):
     published_at: datetime | None
     status: LibraryStatus
     error: str | None
+    # Clé de la vidéo gardée à la place d'un doublon ; None si son travail a été purgé.
+    duplicate_of: UUID | None = None
 
 
 class PlatformVideos(BaseModel):
@@ -59,6 +61,7 @@ class VideoText(BaseModel):
     # `unknown` : clé inexistante ou vidéo de quelqu'un d'autre, sans les distinguer.
     status: LibraryStatus | Literal["unknown"]
     error: str | None = None
+    duplicate_of: UUID | None = None
     creator: str | None = None
     platform: PlatformName | None = None
     url: str | None = None

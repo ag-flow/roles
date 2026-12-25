@@ -19,6 +19,12 @@ Forme exacte des échanges : `docs/contracts/roles-mcp.openapi.json`.
    `false` avant de la tenir pour complète.
 7. `POST /api/jobs/{id}/cancel` met un travail en pause : il devient `failed`, avec `CANCELLED`. Les textes
    déjà obtenus restent lisibles. `POST /api/jobs/{id}/resume` le reprend là où il en était.
+8. Une vidéo déjà prise sur un autre réseau est `duplicate` : elle n'est ni téléchargée ni payée. Son texte
+   est celui de la vidéo gardée, dont l'id est dans `original` (travail) ou `duplicate_of` (résultat).
+   La règle : même personne, même nom de producteur, réseaux différents, durées égales à 3 s près si elles
+   sont connues, et soit le même début de titre à moins de 24 h d'écart, soit moins de 10 minutes d'écart
+   sans autre vidéo autour. Si la vidéo gardée échoue, sa jumelle prend sa place. Relancer un doublon à part
+   (point 5) le fait transcrire quand même.
 
 La transcription est payée par vos clés (AssemblyAI, Deepgram, OpenAI Whisper) enregistrées dans
 « Ma stack › Services de transcription ». Elles servent dans l'ordre affiché : la deuxième ne sert que
