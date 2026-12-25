@@ -8,6 +8,7 @@ from uuid import UUID
 import asyncpg
 
 from role_builder.db_helpers.account_calls import ACCOUNTS, db_lift_pauses
+from role_builder.db_helpers.job_resume import UNSETTLED_DUPLICATE
 from role_builder.db_helpers.scraping_jobs import MAX_WAITING_AUDIOS, WAITING_CHAINS
 from role_builder.db_helpers.source_items import VIDEO_ORDER
 
@@ -20,7 +21,7 @@ _SELECT_JOBS = f"""
     SELECT r.id, r.tenant_id, r.request_key, r.status, r.created_at, r.source_id, s.url, s.platform,
            s.status = 'discovered' AS search_completed,
            s.rate_limit_jobs, s.rate_limit_period_s,
-           v.total, v.selected, v.audio_ready, v.transcribed, v.failed, v.duplicates,
+           v.total, v.selected, v.audio_ready, v.transcribed, v.failed, v.duplicates, v.unsettled,
            v.only_title, v.only_error,
            (SELECT j.error FROM scraping_jobs j
              WHERE j.source_id = r.source_id AND j.command = 'discover' AND j.status = 'failed'
@@ -57,6 +58,7 @@ _SELECT_JOBS = f"""
                count(*) FILTER (WHERE i.status = 'transcribed') AS transcribed,
                count(*) FILTER (WHERE i.status = 'failed') AS failed,
                count(*) FILTER (WHERE i.status = 'duplicate') AS duplicates,
+               count(*) FILTER (WHERE {UNSETTLED_DUPLICATE}) AS unsettled,
                CASE WHEN count(*) = 1 THEN min(i.title) END AS only_title,
                CASE WHEN count(*) = 1 THEN min(i.error) END AS only_error
         FROM source_items i WHERE i.source_id = r.source_id
@@ -205,18 +207,21 @@ async def db_retry_job(
                 SET status = 'pending_download', error = NULL, duplicate_of = NULL,
                     not_duplicate = i.not_duplicate OR i.status = 'duplicate', updated_at = now()
                 FROM acquisition_requests r
-                WHERE r.id = $1 AND r.status <> 'cancelled'
+                WHERE r.id = $1
                   AND i.source_id = r.source_id
-                  AND ((i.status = 'failed' AND $3::uuid IS NULL)
-                       OR (i.status IN ('failed', 'duplicate') AND i.id = $3
-                           AND r.status <> 'failed'))
-                RETURNING i.id, i.source_id, i.tenant_id
+                  AND ((i.status = 'failed' AND $3::uuid IS NULL AND r.status <> 'cancelled')
+                       OR (i.status = 'failed' AND i.id = $3
+                           AND r.status NOT IN ('cancelled', 'failed'))
+                       -- En pause aussi : la vidéo attendra alors la reprise.
+                       OR (i.status = 'duplicate' AND i.id = $3 AND r.status <> 'failed'))
+                RETURNING i.id, i.source_id, i.tenant_id, r.status = 'cancelled' AS paused
+            ), queued AS (
+                INSERT INTO scraping_jobs
+                    (source_id, source_item_id, tenant_id, credentials_id, command, status, priority)
+                SELECT source_id, id, tenant_id, $2, 'download', 'pending',
+                       CASE WHEN $3::uuid IS NULL THEN 0 ELSE 1 END FROM reset WHERE NOT paused
             )
-            INSERT INTO scraping_jobs
-                (source_id, source_item_id, tenant_id, credentials_id, command, status, priority)
-            SELECT source_id, id, tenant_id, $2, 'download', 'pending',
-                   CASE WHEN $3::uuid IS NULL THEN 0 ELSE 1 END FROM reset
-            RETURNING id
+            SELECT id FROM reset
             """,
             job_id,
             credentials_id,

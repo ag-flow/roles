@@ -49,7 +49,7 @@ export function VideoCard({ job, video, account }: { job: Job; video: JobVideo; 
       {account && (
         <div style={{ marginTop: 4, overflowWrap: 'anywhere', color: '#6b7280' }}>{`Téléchargement : ${account}`}</div>
       )}
-      {canRetryVideo(job, video) && <RetryVideo jobId={job.id} videoId={video.id} label={duplicate ? 'Transcrire quand même' : 'Relancer cette vidéo'} />}
+      {canRetryVideo(job, video) && <RetryVideo jobId={job.id} videoId={video.id} label={duplicate ? 'Annuler le doublon' : 'Relancer cette vidéo'} hint={duplicate ? 'La vidéo sera téléchargée et transcrite, avec votre clé' : undefined} />}
       {textId && (
         <button
           type="button"

@@ -6,7 +6,7 @@ from uuid import UUID
 
 import asyncpg
 
-from role_builder.db_helpers.twins import db_reopen_orphans
+from role_builder.db_helpers.twins import db_lock_requests, db_reopen_orphans
 
 
 class JobBusyError(Exception):
@@ -28,6 +28,9 @@ async def db_purge_job(
     comptes ne sont pas touchés.
     """
     async with pool.acquire() as conn, conn.transaction():
+        # Ses doublons dans d'autres travaux vont peut-être repartir : eux non plus ne doivent
+        # pas être mis en pause au même moment.
+        await db_lock_requests([user_id], conn=conn)
         source_id = await conn.fetchval(
             # Relance et reprise réservent la même ligne en premier : elles passent avant et
             # se voient ci-dessous, ou après et ne trouvent plus rien.

@@ -159,11 +159,16 @@ async def test_failed_video_becomes_the_duplicate_and_its_twin_is_downloaded(
     job_of = {"instagram1": insta, "tiktok1": tiktok}
     assert await _statuses(client, job_of[first]) == {"1": "duplicate"}
 
-    # Les deux ont échoué : on ne tourne pas en rond.
+    # Les deux ont échoué : on ne tourne pas en rond, et aucune ne cache l'échec de l'autre.
     await _finish(pool, second, "coupure")
     assert await _next(pool) is None
-    assert await _statuses(client, job_of[second]) == {"1": "failed"}
-    assert await _statuses(client, job_of[first]) == {"1": "duplicate"}
+    for job_id in job_of.values():
+        assert await _statuses(client, job_id) == {"1": "failed"}
+
+    assert (await client.post(f"/api/jobs/{job_of[first]}/retry")).status_code == 202
+    assert await _next(pool) == first
+    assert await _next(pool) is None
+    assert await _statuses(client, job_of[second]) == {"1": "duplicate"}
 
 
 async def test_failed_video_gives_way_to_a_twin_still_waiting(
@@ -260,6 +265,90 @@ async def test_expired_text_does_not_make_a_duplicate(
     await pool.execute("DELETE FROM transcription_results")
     await _channel(client, pool, "tiktok", [1])
 
+    assert await _next(pool) == "tiktok1"
+
+
+async def test_job_is_not_over_before_its_original_has_a_text(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    await _channel(client, pool, "instagram", [1])
+    await _next(pool)
+    tiktok = await _channel(client, pool, "tiktok", [1])
+    await settle_twins(pool=pool)
+    assert await _statuses(client, tiktok) == {"1": "duplicate"}
+    assert (await _read(client, tiktok))["status"] == "in_progress"
+
+    await _finish(pool, "instagram1")
+    assert (await _read(client, tiktok))["status"] == "succeeded"
+
+
+async def test_paused_job_never_restarts_by_itself(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    await _channel(client, pool, "instagram", [1])
+    tiktok = await _channel(client, pool, "tiktok", [1])
+    assert await _next(pool) == "instagram1"
+    await client.post(f"/api/jobs/{tiktok}/cancel")
+    await settle_twins(pool=pool)
+    await _finish(pool, "instagram1", "coupure")
+
+    assert await _next(pool) is None
+    assert (await _read(client, tiktok))["error"] == "CANCELLED"
+
+    assert (await client.post(f"/api/jobs/{tiktok}/resume")).status_code == 202
+    assert await _next(pool) == "tiktok1"
+
+
+async def test_exact_date_undoes_a_wrong_pair(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    await _channel(client, pool, "instagram", [1])
+    await _next(pool)
+    tiktok = await _channel(client, pool, "tiktok", [1])
+    await settle_twins(pool=pool)
+    await pool.execute(
+        "UPDATE source_items SET exact_published_at = published_at - interval '7 days' "
+        "WHERE platform_item_id = 'instagram1'"
+    )
+    await _finish(pool, "instagram1")
+
+    assert await _next(pool) == "tiktok1"
+    assert await _statuses(client, tiktok) == {"1": "in_progress"}
+
+
+async def test_failure_written_after_the_swap_is_swapped_again(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    insta = await _channel(client, pool, "instagram", [1])
+    await _next(pool)
+    await _finish(pool, "instagram1", "coupure")
+    await _channel(client, pool, "tiktok", [1])
+    assert await _next(pool) == "tiktok1"
+    await pool.execute(
+        "UPDATE source_items SET status = 'failed' WHERE platform_item_id = 'instagram1'"
+    )
+
+    await settle_twins(pool=pool)
+
+    assert await _statuses(client, insta) == {"1": "duplicate"}
+
+
+async def test_duplicate_of_a_paused_job_can_be_undone(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    await _channel(client, pool, "instagram", [1])
+    await _next(pool)
+    await _finish(pool, "instagram1")
+    tiktok = await _channel(client, pool, "tiktok", [1, 2])
+    await settle_twins(pool=pool)
+    await client.post(f"/api/jobs/{tiktok}/cancel")
+    video = await _video(client, tiktok, 1)
+
+    undone = await client.post(f"/api/jobs/{tiktok}/videos/{video['id']}/retry")
+
+    assert undone.status_code == 202
+    assert await _next(pool) is None
+    await client.post(f"/api/jobs/{tiktok}/resume")
     assert await _next(pool) == "tiktok1"
 
 

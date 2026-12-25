@@ -317,8 +317,16 @@ describe('Travaux', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lire le texte' }));
     expect(await screen.findByText('Bonjour à tous. Bienvenue.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Transcrire quand même' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler le doublon' }));
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: '/api/jobs/j1/videos/v2/retry', body: undefined }));
+  });
+
+  it('annule un doublon même quand le travail est en pause', async () => {
+    jobs = [{ ...JOB, status: 'failed', error: 'CANCELLED', counts: { ...COUNTS, total: 3, duplicates: 1 } }];
+    videos = [{ ...VIDEO, status: 'duplicate', step: null }];
+    open();
+
+    expect(await screen.findByRole('button', { name: 'Annuler le doublon' })).toBeInTheDocument();
   });
 
   it.each([

@@ -17,6 +17,13 @@ _UNFINISHED = """
 """
 
 
+# Un doublon n'est réglé qu'une fois le texte de l'original obtenu ; purgé, il l'avait été.
+UNSETTLED_DUPLICATE = """
+    (i.status = 'duplicate' AND EXISTS (
+        SELECT 1 FROM source_items o WHERE o.id = i.duplicate_of AND o.status <> 'transcribed'))
+"""
+
+
 async def db_list_paused_audios(job_id: UUID, *, pool: asyncpg.Pool) -> list[dict[str, Any]]:
     """Dernière transcription interrompue de chaque vidéo laissée en plan."""
     rows = await pool.fetch(
@@ -107,7 +114,9 @@ async def db_close_finished_pause(item_id: UUID, *, conn: asyncpg.Connection) ->
         FROM sources s
         WHERE s.id = (SELECT source_id FROM source_items WHERE id = $1)
           AND r.source_id = s.id AND r.status = 'cancelled' AND s.status = 'discovered'
-          AND NOT EXISTS (SELECT 1 FROM source_items i WHERE i.source_id = s.id AND {_UNFINISHED})
+          AND NOT EXISTS (SELECT 1 FROM source_items i 
+                           WHERE i.source_id = s.id
+                             AND ({_UNFINISHED} OR {UNSETTLED_DUPLICATE}))
         """,
         item_id,
     )

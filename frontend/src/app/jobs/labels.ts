@@ -69,7 +69,9 @@ export function retryLabel(job: Job): string | null {
 
 /** Une vidéo en pause, ou laissée par une recherche ratée, se relance avec tout son travail. */
 export function canRetryVideo(job: Job, video: JobVideo): boolean {
-  return ['failed', 'duplicate'].includes(video.status) && !isPaused(job) && !['CANCELLED', 'SEARCH_FAILED'].includes(video.error ?? '');
+  // Un doublon s'annule même en pause : la vidéo attend alors la reprise.
+  if (video.status === 'duplicate') return job.status !== 'failed' || isPaused(job);
+  return video.status === 'failed' && !isPaused(job) && !['CANCELLED', 'SEARCH_FAILED'].includes(video.error ?? '');
 }
 
 /** Le rythme n'a de sens que sur une chaîne dont il reste des vidéos à prendre. */

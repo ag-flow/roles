@@ -207,7 +207,8 @@ def _job(row: dict[str, Any]) -> Job:
 
 def _status(row: dict[str, Any]) -> tuple[JobStatus, str | None]:
     counts = {"transcribed": row["transcribed"], "failed": row["failed"]}
-    counts["duplicates"] = row["duplicates"]
+    # Un doublon attend le texte de son original : dit fini avant, le travail se rouvrirait.
+    counts["duplicates"] = row["duplicates"] - row["unsettled"]
     shown = derive_display_status(row["status"], counts, selected_total=row["selected"])
     if shown == "cancelled":
         return "failed", CANCELLED

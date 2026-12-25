@@ -8,8 +8,8 @@ from uuid import UUID
 
 import asyncpg
 
-# Producteurs suivis sur plusieurs réseaux et dont une vidéo attend ou a échoué : les
-# autres n'ont rien à régler.
+# Producteurs suivis sur plusieurs réseaux et dont une vidéo attend, a échoué ou
+# est un doublon : les autres n'ont rien à régler.
 _TO_SETTLE = """
     SELECT r.user_id, COALESCE(i.creator, s.creator) AS creator
     FROM acquisition_requests r
@@ -19,7 +19,7 @@ _TO_SETTLE = """
       AND COALESCE(i.creator, s.creator) IS NOT NULL
     GROUP BY 1, 2
     HAVING count(DISTINCT s.platform) > 1
-       AND bool_or(i.status IN ('pending_download', 'failed'))
+       AND bool_or(i.status IN ('pending_download', 'failed', 'duplicate'))
 """
 
 # $1 : date avant laquelle un texte n'est plus servi.
@@ -29,10 +29,10 @@ _VIDEOS = f"""
            -- Avant le téléchargement, YouTube n'annonce que « il y a 3 jours ».
            COALESCE(i.exact_published_at,
                     CASE WHEN s.platform <> 'youtube' THEN i.published_at END) AS published_at,
-           i.status = 'pending_download' AND EXISTS (
+           EXISTS (
                SELECT 1 FROM scraping_jobs j
                WHERE j.source_item_id = i.id AND j.command = 'download'
-                 AND j.status IN ('claimed', 'processing')) AS downloading,
+                 AND j.status IN ('claimed', 'processing')) AS in_flight,
            i.status = 'transcribed' AND EXISTS (
                SELECT 1 FROM transcription_results t
                WHERE t.source_item_id = i.id AND t.created_at >= $1) AS has_text
@@ -85,6 +85,15 @@ async def db_mark_duplicates(pairs: dict[UUID, UUID], *, conn: asyncpg.Connectio
         """,
         list(pairs),
         list(pairs.values()),
+    )
+
+
+async def db_give_up(ids: list[UUID], *, conn: asyncpg.Connection) -> None:
+    """Rend leur échec à des doublons dont l'original a échoué aussi, sinon il serait caché."""
+    await conn.execute(
+        "UPDATE source_items SET status = 'failed', duplicate_of = NULL, updated_at = now() "
+        "WHERE id = ANY($1::uuid[]) AND status = 'duplicate'",
+        ids,
     )
 
 
