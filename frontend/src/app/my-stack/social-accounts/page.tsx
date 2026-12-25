@@ -60,7 +60,10 @@ export default function SocialAccountsPage() {
     instagram: [],
     tiktok: [],
   };
-  for (const c of credentials) {
+  // Du plus ancien au plus récent, à l'inverse de l'API : un compte sans libellé porte son rang,
+  // et ajouter un compte ne doit pas renuméroter les autres.
+  const oldestFirst = [...credentials].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  for (const c of oldestFirst) {
     grouped[c.platform].push(c);
   }
 

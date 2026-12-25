@@ -54,4 +54,23 @@ describe('Rythme d’un compte', () => {
 
     expect(await screen.findAllByText(/Mis de côté jusqu’au/)).toHaveLength(1);
   });
+
+  it('numérote les comptes sans libellé dans leur ordre d’ajout, réseau par réseau', async () => {
+    const day = (d: number) => `2026-12-${d}T10:00:00Z`;
+    accounts = [
+      { ...ACCOUNT, id: 'i3', label: null, created_at: day(24) },
+      { ...ACCOUNT, id: 'y1', label: null, platform: 'youtube', created_at: day(23) },
+      { ...ACCOUNT, id: 'i2', label: 'Compte perso', created_at: day(22) },
+      { ...ACCOUNT, id: 'i1', label: ' ', created_at: day(21) },
+    ];
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <SocialAccountsPage />
+      </SWRConfig>,
+    );
+
+    await screen.findByText('Compte perso');
+    const names = screen.getAllByText(/^Compte (perso|\d+)$/).map((e) => e.textContent);
+    expect(names).toEqual(['Compte 1', 'Compte 1', 'Compte perso', 'Compte 3']);
+  });
 });

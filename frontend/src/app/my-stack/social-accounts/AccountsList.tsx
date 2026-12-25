@@ -56,7 +56,7 @@ export function AccountsList({ credentials, onTest, onDelete, onLimit }: Props) 
         >
           <div>
             <div style={{ fontWeight: 500, fontSize: '0.9rem' }}>
-              {c.label ?? '(sans libellé)'}
+              {c.label?.trim() || `Compte ${idx + 1}`}
             </div>
             <div
               style={{
