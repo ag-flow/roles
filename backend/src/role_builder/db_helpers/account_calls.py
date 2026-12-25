@@ -83,3 +83,8 @@ async def db_forget_last_call(job_id: UUID, *, conn: asyncpg.Connection) -> None
         "WHERE id = (SELECT max(id) FROM account_calls WHERE scraping_job_id = $1)",
         job_id,
     )
+
+
+async def db_forget_account(job_id: UUID, *, pool: asyncpg.Pool) -> None:
+    """Note que ce job s'est fait sans le compte qui lui était attribué."""
+    await pool.execute("UPDATE scraping_jobs SET credentials_id = NULL WHERE id = $1", job_id)

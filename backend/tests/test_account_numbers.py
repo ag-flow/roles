@@ -3,6 +3,7 @@
 # ruff: noqa: F811 — la fixture `pool` est importée puis reçue en paramètre.
 from __future__ import annotations
 
+import asyncio
 from uuid import UUID, uuid4
 
 import asyncpg
@@ -48,3 +49,20 @@ async def test_known_accounts_are_numbered_from_the_oldest(pool: asyncpg.Pool) -
     await pool.execute(sql)
 
     assert await _numbers(pool, owner) == {accounts[1]: 2, accounts[2]: 3}
+
+
+async def test_two_accounts_never_share_a_number(pool: asyncpg.Pool) -> None:
+    owner = uuid4()
+    first = await insert_active_credential(pool, platform="youtube", user_id=owner)
+
+    async with pool.acquire() as conn:
+        # Un ajout simultané, pas encore validé, a déjà pris le numéro 2.
+        async with conn.transaction():
+            await conn.execute("UPDATE user_credentials SET number = 2 WHERE id = $1", first)
+            adding = asyncio.create_task(
+                insert_active_credential(pool, platform="youtube", user_id=owner)
+            )
+            await asyncio.sleep(0.5)
+    second = await adding
+
+    assert await _numbers(pool, owner) == {first: 2, second: 3}

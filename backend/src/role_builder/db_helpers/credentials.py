@@ -53,19 +53,17 @@ async def insert_user_credential(
         "FROM user_credentials WHERE user_id = $2 AND platform = $3 "
         "RETURNING id"
     )
+    values = (
+        tenant_id, user_id, platform, label, secret_id, status, last_validated_at, expires_at
+    )  # fmt: skip
     async with pool.acquire() as conn:
-        row_id = await conn.fetchval(
-            query,
-            tenant_id,
-            user_id,
-            platform,
-            label,
-            secret_id,
-            status,
-            last_validated_at,
-            expires_at,
-        )
-    return row_id  # type: ignore[return-value]
+        while True:
+            try:
+                return await conn.fetchval(query, *values)  # type: ignore[return-value]
+            except asyncpg.UniqueViolationError as exc:
+                # Un autre ajout, au même instant, a pris ce numéro : au suivant.
+                if exc.constraint_name != "user_credentials_number_key":
+                    raise
 
 
 async def list_credentials(

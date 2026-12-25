@@ -346,6 +346,19 @@ describe('Travaux', () => {
     expect(screen.getByRole('link', { name: 'Gérer les comptes' })).toHaveAttribute('href', '/my-stack/social-accounts');
   });
 
+  it('retire le bandeau dès la relance, qui réessaie le compte', async () => {
+    const account = { id: 'c1', platform: 'youtube', label: 'Perso', status: 'active', created_at: '2026-12-22T10:00:00Z' };
+    accounts = [{ ...account, paused_until: '2026-12-24T15:26:00Z' }];
+    jobs = [{ ...JOB, status: 'failed', error: 'coupure' }];
+    open();
+    await screen.findByRole('list', { name: 'Comptes bloqués' });
+
+    accounts = [{ ...account, paused_until: null }];
+    fireEvent.click(screen.getByRole('button', { name: 'Relancer' }));
+
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Comptes bloqués' })).not.toBeInTheDocument());
+  });
+
   it('n’affiche aucun bandeau quand tous les comptes servent', async () => {
     accounts = [{ id: 'c1', platform: 'youtube', label: 'Sain', status: 'active', paused_until: null, created_at: '2026-12-22T10:00:00Z' }];
     jobs = [JOB];

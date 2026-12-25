@@ -19,6 +19,8 @@ export function JobActions({ job }: { job: Job }) {
   const refresh = async () => {
     await mutate(['jobs']);
     await mutate(['job', job.id]);
+    // Relancer ou reprendre lève la mise de côté des comptes.
+    await mutate(['credentials']);
   };
 
   const run = async (action: (id: string) => Promise<unknown>) => {

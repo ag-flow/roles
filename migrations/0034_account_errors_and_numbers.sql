@@ -14,3 +14,6 @@ FROM (SELECT id, row_number() OVER (PARTITION BY user_id, platform ORDER BY crea
 WHERE ranked.id = c.id AND c.number IS NULL;
 
 ALTER TABLE user_credentials ALTER COLUMN number SET NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS user_credentials_number_key
+    ON user_credentials (user_id, platform, number);

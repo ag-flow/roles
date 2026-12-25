@@ -9,6 +9,7 @@ import asyncpg
 import structlog
 
 from role_builder.db_helpers import source_items
+from role_builder.db_helpers.account_calls import db_forget_account
 from role_builder.db_helpers.credentials import get_cookies_b64, get_credential_by_id
 from role_builder.services.secret_store import get_secret_store
 
@@ -43,14 +44,15 @@ async def build_request(
         request["url"] = item["url"]
         request["item_id"] = item["platform_item_id"]
         request["prefix"] = audio_prefix(job["tenant_id"], source["id"])
-    cookies = await _resolve_cookies(source["platform"], job.get("credentials_id"), pool=pool)
+    cookies = await _resolve_cookies(job, source["platform"], pool=pool)
     if cookies:
         request["cookies_b64"] = cookies
     return request
 
 
-async def _resolve_cookies(platform: str, credential_id: UUID | None, *, pool: asyncpg.Pool) -> str:
+async def _resolve_cookies(job: dict[str, Any], platform: str, *, pool: asyncpg.Pool) -> str:
     """Cookies du compte dont c'est le tour, sinon ceux de l'instance ; vide sans compte."""
+    credential_id = job.get("credentials_id")
     credential = (
         await get_credential_by_id(credential_id, pool=pool) if credential_id is not None else None
     )
@@ -66,4 +68,5 @@ async def _resolve_cookies(platform: str, credential_id: UUID | None, *, pool: a
             credentials_id=str(credential_id),
             platform=platform,
         )
+        await db_forget_account(job["id"], pool=pool)
     return get_cookies_b64(platform)
