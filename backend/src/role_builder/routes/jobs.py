@@ -102,12 +102,27 @@ async def change_pace(job_id: UUID, request: SetPaceRequest, user: Caller) -> Jo
 @router.post("/jobs/{job_id}/retry", status_code=status.HTTP_202_ACCEPTED)
 async def retry(job_id: UUID, user: Caller) -> Job:
     """Relance un lien refusé, ou les seules vidéos en échec d'un travail."""
+    return await _retry(job_id, None, user)
+
+
+@router.post("/jobs/{job_id}/videos/{video_id}/retry", status_code=status.HTTP_202_ACCEPTED)
+async def retry_video(job_id: UUID, video_id: UUID, user: Caller) -> Job:
+    """Relance une seule vidéo en échec, qui passe avant les autres."""
+    return await _retry(job_id, video_id, user)
+
+
+async def _retry(job_id: UUID, video_id: UUID | None, user: CurrentUser) -> Job:
     try:
-        job = await retry_job(job_id, user_id=user.user_id, pool=db_pool.pool)
+        job = await retry_job(job_id, user_id=user.user_id, video_id=video_id, pool=db_pool.pool)
     except AcquisitionError as exc:
         code = 409 if exc.code == "NOTHING_TO_RETRY" else 404
         raise HTTPException(status_code=code, detail=exc.to_dict()["error"]) from exc
-    log.info("job.retried", job_id=str(job_id), user_id=str(user.user_id))
+    log.info(
+        "job.retried",
+        job_id=str(job_id),
+        video_id=str(video_id) if video_id else None,
+        user_id=str(user.user_id),
+    )
     return job
 
 

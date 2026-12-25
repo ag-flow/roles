@@ -288,6 +288,42 @@ describe('Travaux', () => {
     expect(screen.queryByRole('button', { name: 'Mettre en pause' })).not.toBeInTheDocument();
   });
 
+  it('relance une seule vidéo en échec', async () => {
+    jobs = [{ ...JOB, status: 'completed_with_failures', counts: { ...COUNTS, total: 3, failed: 2 } }];
+    videos = [
+      { ...VIDEO, status: 'succeeded', step: null },
+      { ...VIDEO, id: 'v2', title: 'Ratée', status: 'failed', step: null, error: 'coupure' },
+      { ...VIDEO, id: 'v3', title: 'En attente', step: 'waiting' },
+    ];
+    open();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Relancer cette vidéo' }));
+
+    await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: '/api/jobs/j1/videos/v2/retry', body: undefined }));
+  });
+
+  it('dit pourquoi la relance d’une vidéo est refusée', async () => {
+    jobs = [{ ...JOB, status: 'completed_with_failures' }];
+    videos = [{ ...VIDEO, status: 'failed', step: null, error: 'coupure' }];
+    refusal = { code: 'NOTHING_TO_RETRY', message: 'nothing to retry', details: {} };
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Relancer cette vidéo' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('déjà relancé');
+  });
+
+  it.each([['CANCELLED', 'CANCELLED'], ['CANCELLED', 'coupure'], [null, 'SEARCH_FAILED']])(
+    'ne relance pas à part une vidéo que son travail retient (%s, %s)',
+    async (jobError, error) => {
+      jobs = [{ ...JOB, status: 'failed', error: jobError }];
+      videos = [{ ...VIDEO, status: 'failed', step: null, error }];
+      open();
+      await screen.findByRole('link', { name: 'Première' });
+
+      expect(screen.queryByRole('button', { name: 'Relancer cette vidéo' })).not.toBeInTheDocument();
+    },
+  );
+
   it('dit pourquoi la relance est refusée', async () => {
     jobs = [{ ...JOB, status: 'failed', error: 'coupure' }];
     refusal = { code: 'NOTHING_TO_RETRY', message: 'nothing to retry', details: {} };

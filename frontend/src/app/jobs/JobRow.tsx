@@ -36,7 +36,7 @@ function JobVideos({ jobId }: { jobId: string }) {
         maxHeight: '75vh', overflowY: 'auto', margin: '12px 0 0', padding: 0, listStyle: 'none',
       }}
     >
-      {data.videos.map((video) => <VideoCard key={video.id} video={video} account={names.get(video.account_id ?? '')} />)}
+      {data.videos.map((video) => <VideoCard key={video.id} job={data} video={video} account={names.get(video.account_id ?? '')} />)}
     </ul>
   );
 }

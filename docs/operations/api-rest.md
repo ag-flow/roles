@@ -14,6 +14,7 @@ Forme exacte des échanges : `docs/contracts/roles-mcp.openapi.json`.
 3. Suivre `GET /api/jobs/{id}` jusqu'à un `status` autre que `in_progress`.
 4. Lire chaque transcript : `GET /api/results/{id de la vidéo}`.
 5. Après un échec, `POST /api/jobs/{id}/retry` relance le lien refusé, ou les seules vidéos en échec.
+   `POST /api/jobs/{id}/videos/{id de la vidéo}/retry` n'en relance qu'une, qui passe avant les autres.
 6. Pendant la recherche des vidéos d'une chaîne, `searching` vaut `true` et la liste s'allonge : attendre
    `false` avant de la tenir pour complète.
 7. `POST /api/jobs/{id}/cancel` met un travail en pause : il devient `failed`, avec `CANCELLED`. Les textes
@@ -52,7 +53,7 @@ aussitôt. Si aucun compte n'est libre, la vidéo attend.
 Une chaîne part de sa vidéo la plus récente vers la plus ancienne (les Shorts YouTube, sans date, en
 dernier). Sur une même plateforme, une chaîne attend que celles soumises avant elle aient lancé tous leurs
 téléchargements : `waiting_for_previous` vaut alors `true`. Les plateformes avancent en parallèle, et une
-vidéo envoyée seule passe devant les chaînes.
+vidéo envoyée ou relancée seule passe devant les chaînes.
 
 ## Durées de conservation
 

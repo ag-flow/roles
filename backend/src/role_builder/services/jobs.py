@@ -76,8 +76,10 @@ async def submit_job(
     return _job(await _require_job(request["id"], user_id=user_id, pool=pool))
 
 
-async def retry_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
-    """Relance ce qui a échoué, avec le compte de plateforme actuel de la personne."""
+async def retry_job(
+    job_id: UUID, *, user_id: UUID, video_id: UUID | None = None, pool: asyncpg.Pool
+) -> Job:
+    """Relance ce qui a échoué, ou la seule vidéo `video_id`, avec le compte actuel."""
     row = await _require_job(job_id, user_id=user_id, pool=pool)
     # Relu et non repris du premier essai : ajouter un compte est souvent ce qui
     # manquait.
@@ -85,7 +87,9 @@ async def retry_job(job_id: UUID, *, user_id: UUID, pool: asyncpg.Pool) -> Job:
         row["platform"], user_id=user_id, pool=pool
     )
     credentials_id = account["id"] if account else None
-    if not await db_retry_job(job_id, credentials_id=credentials_id, pool=pool):
+    if not await db_retry_job(
+        job_id, credentials_id=credentials_id, video_id=video_id, pool=pool
+    ):
         raise AcquisitionError("NOTHING_TO_RETRY", "nothing has failed in this job")
     return _job(await _require_job(job_id, user_id=user_id, pool=pool))
 

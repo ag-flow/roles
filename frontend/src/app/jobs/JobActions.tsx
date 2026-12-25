@@ -1,47 +1,22 @@
 'use client';
 
-import { useState } from 'react';
-import { useSWRConfig } from 'swr';
-import { describeError } from '@/lib/api/client';
 import { RateLimitEditor } from '@/components/RateLimitEditor';
 import { cancelJob, purgeJob, resumeJob, retryJob, setPace } from '@/lib/api/jobs';
 import type { Job } from '@/lib/api/jobs';
 import { hasPace, isPaused, purgeWarning, retryLabel } from './labels';
+import { useJobAction } from './useJobAction';
 
 export function JobActions({ job }: { job: Job }) {
-  const { mutate } = useSWRConfig();
-  const [sending, setSending] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const { sending, refusal, refresh, run } = useJobAction(job.id);
   const paused = isPaused(job);
   const label = paused ? 'Reprendre' : retryLabel(job);
-
-  // La liste d'abord : purgé, le travail quitte l'écran et son détail n'est plus à relire.
-  const refresh = async () => {
-    await mutate(['jobs']);
-    await mutate(['job', job.id]);
-    // Relancer ou reprendre lève la mise de côté des comptes.
-    await mutate(['credentials']);
-  };
-
-  const run = async (action: (id: string) => Promise<unknown>) => {
-    setSending(true);
-    setRefusal(null);
-    try {
-      await action(job.id);
-      await refresh();
-    } catch (e) {
-      setRefusal(describeError(e));
-    } finally {
-      setSending(false);
-    }
-  };
 
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 10, fontSize: 13 }}>
       {label && (
         <button
           type="button"
-          onClick={() => void run(paused ? resumeJob : retryJob)}
+          onClick={() => void run(() => (paused ? resumeJob(job.id) : retryJob(job.id)))}
           disabled={sending}
           style={{ padding: '6px 14px', fontSize: 13, border: 'none', borderRadius: 4, color: 'white', background: sending ? '#93b4f5' : '#2563eb', cursor: sending ? 'default' : 'pointer' }}
         >
@@ -52,7 +27,7 @@ export function JobActions({ job }: { job: Job }) {
       {job.status === 'in_progress' && (
         <button
           type="button"
-          onClick={() => void run(cancelJob)}
+          onClick={() => void run(() => cancelJob(job.id))}
           disabled={sending}
           style={{ padding: '6px 14px', fontSize: 13, border: '1px solid #9ca3af', borderRadius: 4, color: '#374151', background: 'white', cursor: sending ? 'default' : 'pointer' }}
         >
@@ -71,7 +46,7 @@ export function JobActions({ job }: { job: Job }) {
       {job.status !== 'in_progress' && (
         <button
           type="button"
-          onClick={() => window.confirm(purgeWarning(job)) && void run(purgeJob)}
+          onClick={() => window.confirm(purgeWarning(job)) && void run(() => purgeJob(job.id))}
           disabled={sending}
           style={{ padding: '6px 14px', fontSize: 13, border: '1px solid #fca5a5', borderRadius: 4, color: '#dc2626', background: 'white', cursor: sending ? 'default' : 'pointer' }}
         >

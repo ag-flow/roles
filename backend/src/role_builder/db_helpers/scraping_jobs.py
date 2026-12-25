@@ -26,6 +26,10 @@ WAITING_CHAINS = """
       AND EXISTS (SELECT 1 FROM scraping_jobs j
                    WHERE j.source_id = r.source_id AND j.command = 'download'
                      AND j.status = 'pending')
+      -- Une vidéo relancée à part passe comme une vidéo seule. Prise, sa chaîne attend.
+      AND NOT EXISTS (SELECT 1 FROM scraping_jobs j
+                       WHERE j.source_id = r.source_id AND j.command = 'download'
+                         AND j.status = 'pending' AND j.priority > 0)
       AND EXISTS (
           SELECT 1 FROM acquisition_requests e
           JOIN sources es ON es.id = e.source_id

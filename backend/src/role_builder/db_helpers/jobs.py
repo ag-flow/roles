@@ -143,8 +143,17 @@ async def db_list_videos(source_id: UUID, *, pool: asyncpg.Pool) -> list[dict[st
     return [dict(row) for row in rows]
 
 
-async def db_retry_job(job_id: UUID, *, credentials_id: UUID | None, pool: asyncpg.Pool) -> int:
+async def db_retry_job(
+    job_id: UUID,
+    *,
+    credentials_id: UUID | None,
+    video_id: UUID | None = None,
+    pool: asyncpg.Pool,
+) -> int:
     """Remet en file ce qui a échoué : la recherche des vidéos, sinon les vidéos.
+
+    `video_id` : cette vidéo seulement, avant toutes les autres ; sans effet si c'est la
+    recherche qui a échoué.
 
     Rend le nombre de tâches relancées ; 0 si rien n'a échoué ou si le travail est
     annulé. C'est le changement d'état qui décide : deux appels simultanés ne
@@ -167,7 +176,8 @@ async def db_retry_job(job_id: UUID, *, credentials_id: UUID | None, pool: async
             """
             WITH reopened AS (
                 UPDATE acquisition_requests SET status = 'discovering', updated_at = now()
-                WHERE id = $1 AND status = 'failed' RETURNING source_id, tenant_id
+                WHERE id = $1 AND status = 'failed' AND $3::uuid IS NULL
+                RETURNING source_id, tenant_id
             ), source AS (
                 UPDATE sources SET status = 'pending_discovery', updated_at = now()
                 WHERE id IN (SELECT source_id FROM reopened)
@@ -178,6 +188,7 @@ async def db_retry_job(job_id: UUID, *, credentials_id: UUID | None, pool: async
             """,
             job_id,
             credentials_id,
+            video_id,
         )
         if searches:
             return len(searches)
@@ -189,14 +200,17 @@ async def db_retry_job(job_id: UUID, *, credentials_id: UUID | None, pool: async
                 FROM acquisition_requests r
                 WHERE r.id = $1 AND r.status <> 'cancelled'
                   AND i.source_id = r.source_id AND i.status = 'failed'
+                  AND ($3::uuid IS NULL OR (i.id = $3 AND r.status <> 'failed'))
                 RETURNING i.id, i.source_id, i.tenant_id
             )
             INSERT INTO scraping_jobs
-                (source_id, source_item_id, tenant_id, credentials_id, command, status)
-            SELECT source_id, id, tenant_id, $2, 'download', 'pending' FROM reset
+                (source_id, source_item_id, tenant_id, credentials_id, command, status, priority)
+            SELECT source_id, id, tenant_id, $2, 'download', 'pending',
+                   CASE WHEN $3::uuid IS NULL THEN 0 ELSE 1 END FROM reset
             RETURNING id
             """,
             job_id,
             credentials_id,
+            video_id,
         )
     return len(downloads)

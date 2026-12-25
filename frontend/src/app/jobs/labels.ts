@@ -62,6 +62,11 @@ export function retryLabel(job: Job): string | null {
   return failed > 1 ? `Relancer les ${failed} vidéos en échec` : 'Relancer la vidéo en échec';
 }
 
+/** Une vidéo en pause, ou laissée par une recherche ratée, se relance avec tout son travail. */
+export function canRetryVideo(job: Job, video: JobVideo): boolean {
+  return video.status === 'failed' && !isPaused(job) && !['CANCELLED', 'SEARCH_FAILED'].includes(video.error ?? '');
+}
+
 /** Le rythme n'a de sens que sur une chaîne dont il reste des vidéos à prendre. */
 export function hasPace(job: Job): boolean {
   return job.counts.total > 1 && job.status !== 'succeeded' && !isPaused(job);

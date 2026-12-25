@@ -68,6 +68,10 @@ export async function retryJob(id: string): Promise<Job> {
   return api<Job>(`/api/jobs/${id}/retry`, { method: 'POST' });
 }
 
+export async function retryVideo(jobId: string, videoId: string): Promise<Job> {
+  return api<Job>(`/api/jobs/${jobId}/videos/${videoId}/retry`, { method: 'POST' });
+}
+
 export async function setPace(id: string, limit: RateLimit): Promise<Job> {
   return api<Job>(`/api/jobs/${id}`, { method: 'PATCH', body: JSON.stringify(limit) });
 }

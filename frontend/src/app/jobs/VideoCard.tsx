@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import type { JobVideo } from '@/lib/api/jobs';
+import type { Job, JobVideo } from '@/lib/api/jobs';
+import { RetryVideo } from './RetryVideo';
 import { TranscriptText } from './TranscriptText';
-import { describeVideo, videoStyle } from './labels';
+import { canRetryVideo, describeVideo, videoStyle } from './labels';
 
 const TWO_LINES = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' } as const;
 
-export function VideoCard({ video, account }: { video: JobVideo; account?: string }) {
+export function VideoCard({ job, video, account }: { job: Job; video: JobVideo; account?: string }) {
   const [reading, setReading] = useState(false);
   const title = video.title ?? video.url ?? 'Vidéo sans titre';
 
@@ -30,6 +31,7 @@ export function VideoCard({ video, account }: { video: JobVideo; account?: strin
       {account && (
         <div style={{ marginTop: 4, overflowWrap: 'anywhere', color: '#6b7280' }}>{`Téléchargement : ${account}`}</div>
       )}
+      {canRetryVideo(job, video) && <RetryVideo jobId={job.id} videoId={video.id} />}
       {video.status === 'succeeded' && (
         <button
           type="button"
