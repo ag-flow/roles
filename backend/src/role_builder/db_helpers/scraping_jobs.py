@@ -43,7 +43,7 @@ WAITING_CHAINS = """
                 EXISTS (SELECT 1 FROM source_items i WHERE i.source_id = e.source_id OFFSET 1)
                 AND EXISTS (SELECT 1 FROM scraping_jobs j
                              WHERE j.source_id = e.source_id AND j.command = 'download'
-                               AND j.status = 'pending'))))
+                               AND j.status = 'pending' AND j.priority = 0))))
 """
 
 # Audios d'une même personne en attente de transcription, au-delà desquels ses
@@ -106,11 +106,14 @@ _SELECT_NEXT_SQL = f"""
               SELECT r.source_id FROM acquisition_requests r JOIN held USING (user_id)
               WHERE r.source_id IS NOT NULL)))
     -- Les recherches d'abord : brèves, elles montrent la liste d'un nouveau travail sans
-    -- attendre une grosse chaîne. Une vidéo seule passe aussi devant les chaînes. Puis
-    -- le travail soumis en premier.
-    ORDER BY j.priority DESC, (j.command = 'discover') DESC,
-             EXISTS (SELECT 1 FROM source_items x WHERE x.source_id = j.source_id OFFSET 1),
-             COALESCE(q.created_at, j.created_at), q.id, {VIDEO_ORDER}, j.id
+    -- attendre une grosse chaîne. Une vidéo seule, ou relancée à part (`priority`), passe
+    -- aussi devant les chaînes. Puis le travail soumis en premier ; une relance compte
+    -- depuis son clic, sinon elle doublerait ce que d'autres ont envoyé avant.
+    ORDER BY (j.command = 'discover') DESC,
+             j.priority = 0
+                 AND EXISTS (SELECT 1 FROM source_items x WHERE x.source_id = j.source_id OFFSET 1),
+             CASE WHEN j.priority > 0 THEN j.created_at
+                  ELSE COALESCE(q.created_at, j.created_at) END, q.id, {VIDEO_ORDER}, j.id
     FOR UPDATE OF j SKIP LOCKED
     LIMIT 1
 """
@@ -161,7 +164,7 @@ async def insert_job(
 
 
 async def claim_next_pending_job(worker_id: str, *, pool: asyncpg.Pool) -> dict[str, Any] | None:
-    """Atomically claim the highest-priority pending job and return its row.
+    """Atomically claim the next pending job and return its row.
 
     Returns None when no pending job is available.
     """

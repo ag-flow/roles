@@ -793,7 +793,7 @@
       "post": {
         "operationId": "retryVideo",
         "summary": "Relancer une vidéo",
-        "description": "Relance une seule vidéo en échec. Elle passe avant les autres vidéos et n'attend pas la chaîne précédente ; le rythme de sa chaîne et des comptes s'applique toujours. Comme pour un travail, les comptes mis de côté sont réessayés aussitôt.",
+        "description": "Relance une seule vidéo en échec. Elle passe devant les chaînes, comme une vidéo envoyée seule, sans attendre la chaîne précédente ni la retenir ; le rythme de sa chaîne et des comptes s'applique toujours. Comme pour un travail, les comptes mis de côté sont réessayés aussitôt.",
         "security": [
           {
             "apiKey": []

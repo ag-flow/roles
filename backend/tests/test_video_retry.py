@@ -11,7 +11,7 @@ import httpx
 from tests.services.acquisition.conftest import pool  # noqa: F401
 from tests.test_account_pace import _account, _channel
 from tests.test_job_pace import _claim
-from tests.test_jobs import _discover, _read, client  # noqa: F401
+from tests.test_jobs import _discover, _read, _submit, client  # noqa: F401
 
 
 async def _retry(client: httpx.AsyncClient, job_id: str, video_id: str) -> httpx.Response:
@@ -114,3 +114,46 @@ async def test_video_of_someone_else_is_out_of_reach(
 
     assert (await _retry(client, job_id, videos[0])).status_code == 404
     assert await _claim(pool) is None
+
+
+async def test_retried_videos_do_not_overtake_what_others_submitted_before(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    job_id, videos = await _failed_channel(client, pool, "un")
+    await _submit(client, "https://www.tiktok.com/@zoe/video/1")
+    await _discover(pool, 1)
+    single = await pool.fetchval(
+        "SELECT source_item_id FROM scraping_jobs WHERE command = 'download' AND status = 'pending'"
+    )
+    await _submit(client, "https://www.tiktok.com/@lea/video/2")
+    await pool.execute("UPDATE acquisition_requests SET user_id = $1 WHERE id <> $2",
+                       uuid4(), UUID(job_id))  # fmt: skip
+
+    for video in videos[:2]:
+        assert (await _retry(client, job_id, video)).status_code == 202
+
+    taken = [await _claim(pool) for _ in range(4)]
+    assert [job and (job["command"], job["source_item_id"]) for job in taken] == [
+        ("discover", None),
+        ("download", single),
+        ("download", UUID(videos[0])),
+        ("download", UUID(videos[1])),
+    ]
+
+
+async def test_retried_video_held_by_its_pace_does_not_hold_the_next_channels(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    job_id, videos = await _failed_channel(client, pool, "ancienne")
+    await _channel(client, "recente")
+    await _discover(pool, 2)
+    pace = {"rate_limit_jobs": 1, "rate_limit_period_s": 86400}
+    assert (await client.patch(f"/api/jobs/{job_id}", json=pace)).status_code == 200
+    await pool.execute(
+        "UPDATE scraping_jobs SET claimed_at = now() WHERE source_item_id = $1", UUID(videos[1])
+    )
+
+    assert (await _retry(client, job_id, videos[0])).status_code == 202
+
+    claimed = await _claim(pool)
+    assert claimed is not None and claimed["source_item_id"] != UUID(videos[0])
