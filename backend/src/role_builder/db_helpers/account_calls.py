@@ -30,7 +30,7 @@ ACCOUNTS = f"""
                (SELECT CASE WHEN count(*) = {MAX_FAILURES} AND bool_and(last.failed)
                             THEN max(last.called_at) + interval '{_PAUSE_S} seconds' END
                   FROM (SELECT called_at, failed FROM account_calls
-                         WHERE credentials_id = c.id AND failed IS NOT NULL
+                         WHERE credentials_id = c.id AND failed IS NOT NULL AND NOT lifted
                          ORDER BY called_at DESC LIMIT {MAX_FAILURES}) last) AS paused_until
         FROM user_credentials c
         WHERE c.status = 'active'
@@ -61,14 +61,15 @@ async def db_lift_pauses(job_id: UUID, *, conn: asyncpg.Connection) -> None:
     """Oublie les échecs des comptes d'une personne qui relance un travail.
 
     Elle demande un nouvel essai maintenant : la faire attendre une heure de plus
-    laisserait croire que sa relance n'a rien fait.
+    laisserait croire que sa relance n'a rien fait. Ils restent dans le nombre
+    d'erreurs du compte.
     """
     await conn.execute(
         """
-        UPDATE account_calls a SET failed = NULL
+        UPDATE account_calls a SET lifted = true
         FROM user_credentials c, acquisition_requests r
         JOIN sources s ON s.id = r.source_id
-        WHERE a.failed AND c.id = a.credentials_id AND r.id = $1
+        WHERE a.failed AND NOT a.lifted AND c.id = a.credentials_id AND r.id = $1
           AND c.user_id = r.user_id AND c.platform = s.platform
         """,
         job_id,

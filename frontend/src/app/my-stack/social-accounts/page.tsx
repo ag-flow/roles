@@ -2,16 +2,13 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
+import { PLATFORM_LABELS, oldestFirst } from '@/lib/account-names';
 import { listCredentials, deleteCredential, setAccountRateLimit, testCredential } from '@/lib/api/credentials';
 import type { CredentialPlatform, RateLimit, UserCredential } from '@/lib/types';
 import { AccountsList } from './AccountsList';
 import { AddAccountModal } from './AddAccountModal';
 
-const PLATFORMS: { value: CredentialPlatform; label: string }[] = [
-  { value: 'youtube', label: 'YouTube' },
-  { value: 'instagram', label: 'Instagram' },
-  { value: 'tiktok', label: 'TikTok' },
-];
+const PLATFORMS: CredentialPlatform[] = ['youtube', 'instagram', 'tiktok'];
 
 export default function SocialAccountsPage() {
   const { data, error, isLoading, mutate } = useSWR(
@@ -60,10 +57,7 @@ export default function SocialAccountsPage() {
     instagram: [],
     tiktok: [],
   };
-  // Du plus ancien au plus récent, à l'inverse de l'API : un compte sans libellé porte son rang,
-  // et ajouter un compte ne doit pas renuméroter les autres.
-  const oldestFirst = [...credentials].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
-  for (const c of oldestFirst) {
+  for (const c of oldestFirst(credentials)) {
     grouped[c.platform].push(c);
   }
 
@@ -74,7 +68,7 @@ export default function SocialAccountsPage() {
         vaut pour toutes ses chaînes réunies. Les comptes d’un même réseau servent à tour de rôle.
         Après 3 échecs de suite, un compte est mis de côté une heure.
       </p>
-      {PLATFORMS.map(({ value, label }) => (
+      {PLATFORMS.map((value) => (
         <section key={value}>
           <div
             style={{
@@ -84,7 +78,7 @@ export default function SocialAccountsPage() {
               marginBottom: 12,
             }}
           >
-            <h2 style={{ margin: 0, fontSize: '1.125rem', fontWeight: 600 }}>{label}</h2>
+            <h2 style={{ margin: 0, fontSize: '1.125rem', fontWeight: 600 }}>{PLATFORM_LABELS[value]}</h2>
             <button
               type="button"
               onClick={() => setModalPlatform(value)}
@@ -98,7 +92,7 @@ export default function SocialAccountsPage() {
                 cursor: 'pointer',
               }}
             >
-              + Ajouter un compte {label}
+              + Ajouter un compte {PLATFORM_LABELS[value]}
             </button>
           </div>
           <AccountsList

@@ -33,10 +33,15 @@ export interface UserCredential extends RateLimit {
   id: string;
   platform: CredentialPlatform;
   label: string | null;
+  /** Son nom à défaut de libellé ; il ne change pas quand un autre compte est révoqué. */
+  number: number;
   status: CredentialStatus;
   last_validated_at: string | null;
   expires_at: string | null;
   paused_until: string | null;
+  /** Appels faits depuis l'ajout du compte, dont ceux ratés par sa faute. */
+  calls_count: number;
+  failed_count: number;
   created_at: string;
 }
 

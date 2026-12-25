@@ -32,6 +32,8 @@ export interface JobVideo {
   error: string | null;
   /** Service qui a produit le texte ; null tant que la vidéo n'est pas transcrite. */
   transcribed_by: string | null;
+  /** Compte qui a téléchargé la vidéo ; null avant, sans compte, ou s'il a été révoqué. */
+  account_id: string | null;
   /** Prochaine vidéo du travail à être téléchargée. */
   is_next: boolean;
 }

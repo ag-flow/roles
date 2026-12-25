@@ -5,7 +5,7 @@ import { describeVideo, videoStyle } from './labels';
 
 const TWO_LINES = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' } as const;
 
-export function VideoCard({ video }: { video: JobVideo }) {
+export function VideoCard({ video, account }: { video: JobVideo; account?: string }) {
   const [reading, setReading] = useState(false);
   const title = video.title ?? video.url ?? 'Vidéo sans titre';
 
@@ -27,6 +27,9 @@ export function VideoCard({ video }: { video: JobVideo }) {
       <div style={{ marginTop: 4, overflowWrap: 'anywhere', ...videoStyle(video) }}>
         {describeVideo(video)}
       </div>
+      {account && (
+        <div style={{ marginTop: 4, overflowWrap: 'anywhere', color: '#6b7280' }}>{`Téléchargement : ${account}`}</div>
+      )}
       {video.status === 'succeeded' && (
         <button
           type="button"

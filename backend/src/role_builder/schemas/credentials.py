@@ -12,6 +12,8 @@ class UserCredentialOut(BaseModel):
     id: UUID
     platform: str
     label: str | None
+    # Son nom à défaut de libellé (« Compte 2 ») ; il ne change pas quand un autre est révoqué.
+    number: int
     status: str
     last_validated_at: datetime | None
     expires_at: datetime | None
@@ -19,6 +21,9 @@ class UserCredentialOut(BaseModel):
     rate_limit_jobs: int | None = None
     rate_limit_period_s: int | None = None
     paused_until: datetime | None = None
+    # Depuis l'ajout du compte. Une vidéo privée ou supprimée n'est pas une erreur du compte.
+    calls_count: int = 0
+    failed_count: int = 0
 
 
 class CreateCredentialRequest(BaseModel):

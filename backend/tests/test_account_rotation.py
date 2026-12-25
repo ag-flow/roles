@@ -229,3 +229,69 @@ async def test_accounts_are_listed_newest_first_and_by_platform(
 
     assert await ids(None) == [other, second, first]
     assert await ids("youtube") == [second, first]
+
+
+async def test_video_names_the_account_that_downloaded_it(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    accounts = [await _account(pool, None, None) for _ in range(2)]
+    await _channel(client, "un")
+    await _discover(pool, 1)
+    job_id = str(await pool.fetchval("SELECT id FROM acquisition_requests"))
+
+    async def shown() -> str | None:
+        return (await _read(client, job_id))["videos"][0]["account_id"]
+
+    assert await shown() is None
+    first = await _claim(pool)
+    assert first is not None
+    await pool.execute("UPDATE scraping_jobs SET status = 'processing' WHERE id = $1", first["id"])
+    assert await shown() == str(first["credentials_id"])
+
+    # Remise en file : le compte de l'essai précédent ne dit rien du prochain.
+    await pool.execute("UPDATE scraping_jobs SET status = 'pending' WHERE id = $1", first["id"])
+    assert await shown() is None
+    assert (await client.post(f"/api/jobs/{job_id}/cancel")).status_code == 200
+    assert await shown() is None
+    assert (await client.post(f"/api/jobs/{job_id}/resume")).status_code == 202
+    second = await _claim(pool)
+    assert second is not None
+    assert {first["credentials_id"], second["credentials_id"]} == set(accounts)
+    await pool.execute("UPDATE source_items SET status = 'transcribed'")
+    assert await shown() == str(second["credentials_id"])
+
+    # Révoqué : plus de nom à montrer, et surtout pas celui de l'essai précédent.
+    await pool.execute("DELETE FROM user_credentials WHERE id = $1", second["credentials_id"])
+    assert await shown() is None
+
+
+async def test_errors_of_an_account_stay_counted_after_a_relaunch(
+    client: httpx.AsyncClient, pool: asyncpg.Pool
+) -> None:
+    account = await _account(pool, None, None)
+    await _channel(client, "un")
+    await _discover(pool, 9)
+    await _fail(pool)
+    job = await pool.fetchrow("SELECT id, user_id FROM acquisition_requests")
+    assert job is not None
+
+    async def counts() -> tuple[int, int, bool]:
+        [row] = await list_credentials(user_id=job["user_id"], pool=pool)
+        assert row["id"] == account
+        return row["failed_count"], row["calls_count"], row["paused_until"] is not None
+
+    # La recherche des vidéos est aussi un appel.
+    assert await counts() == (3, 4, True)
+
+    await pool.execute(
+        "UPDATE source_items SET status = 'failed' WHERE id = "
+        "(SELECT source_item_id FROM scraping_jobs WHERE status = 'claimed' LIMIT 1)"
+    )
+    assert (await client.post(f"/api/jobs/{job['id']}/retry")).status_code == 202
+    assert await counts() == (3, 4, False)
+
+    # Oubliés pour la mise de côté : il en faut trois nouveaux.
+    await _fail(pool, MAX_FAILURES - 1)
+    assert await counts() == (5, 6, False)
+    await _fail(pool, 1)
+    assert await counts() == (6, 7, True)

@@ -117,6 +117,7 @@ async def test_video_follows_its_steps(
         "step": None,
         "error": None,
         "transcribed_by": None,
+        "account_id": None,
         "is_next": False,
     }
 

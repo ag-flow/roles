@@ -93,6 +93,8 @@ class JobVideo(BaseModel):
     error: str | None
     # Service qui a produit le texte ; None tant que la vidéo n'est pas transcrite.
     transcribed_by: str | None = None
+    # Compte qui l'a téléchargée ; None avant, sans compte, ou s'il a été révoqué.
+    account_id: UUID | None = None
     # Prochaine vidéo du travail à être téléchargée ; une seule au plus.
     is_next: bool = False
 

@@ -5,7 +5,7 @@ import SocialAccountsPage from '@/app/my-stack/social-accounts/page';
 
 const ACCOUNT = {
   id: 'c1', platform: 'instagram', label: 'Compte secondaire', status: 'active', last_validated_at: null,
-  expires_at: null, paused_until: null as string | null, created_at: '2026-12-24T10:00:00Z', rate_limit_jobs: null, rate_limit_period_s: null,
+  expires_at: null, paused_until: null as string | null, calls_count: 0, failed_count: 0, number: 1, created_at: '2026-12-24T10:00:00Z', rate_limit_jobs: null, rate_limit_period_s: null,
 };
 const patches: { url: string; body: unknown }[] = [];
 let accounts: unknown[] = [];
@@ -44,6 +44,23 @@ describe('Rythme d’un compte', () => {
     expect(screen.getByLabelText('Nombre d’appels')).toHaveValue(10);
   });
 
+  it('compte les erreurs d’un compte', async () => {
+    accounts = [
+      { ...ACCOUNT, calls_count: 57, failed_count: 3 },
+      { ...ACCOUNT, id: 'c2', calls_count: 1 },
+      { ...ACCOUNT, id: 'c3' },
+    ];
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <SocialAccountsPage />
+      </SWRConfig>,
+    );
+
+    expect(await screen.findByText('Erreurs : 3 sur 57 appels')).toBeInTheDocument();
+    expect(screen.getByText('Erreurs : 0 sur 1 appel')).toBeInTheDocument();
+    expect(screen.getByText('Aucun appel')).toBeInTheDocument();
+  });
+
   it('signale un compte mis de côté', async () => {
     accounts = [ACCOUNT, { ...ACCOUNT, id: 'c2', paused_until: '2026-12-24T15:26:00Z' }];
     render(
@@ -55,12 +72,12 @@ describe('Rythme d’un compte', () => {
     expect(await screen.findAllByText(/Mis de côté jusqu’au/)).toHaveLength(1);
   });
 
-  it('numérote les comptes sans libellé dans leur ordre d’ajout, réseau par réseau', async () => {
+  it('nomme par leur numéro les comptes sans libellé, dans leur ordre d’ajout', async () => {
     const day = (d: number) => `2026-12-${d}T10:00:00Z`;
     accounts = [
-      { ...ACCOUNT, id: 'i3', label: null, created_at: day(24) },
+      { ...ACCOUNT, id: 'i4', label: null, number: 4, created_at: day(24) },
       { ...ACCOUNT, id: 'y1', label: null, platform: 'youtube', created_at: day(23) },
-      { ...ACCOUNT, id: 'i2', label: 'Compte perso', created_at: day(22) },
+      { ...ACCOUNT, id: 'i2', label: 'Compte perso', number: 2, created_at: day(22) },
       { ...ACCOUNT, id: 'i1', label: ' ', created_at: day(21) },
     ];
     render(
@@ -71,6 +88,6 @@ describe('Rythme d’un compte', () => {
 
     await screen.findByText('Compte perso');
     const names = screen.getAllByText(/^Compte (perso|\d+)$/).map((e) => e.textContent);
-    expect(names).toEqual(['Compte 1', 'Compte 1', 'Compte perso', 'Compte 3']);
+    expect(names).toEqual(['Compte 1', 'Compte 1', 'Compte perso', 'Compte 4']);
   });
 });

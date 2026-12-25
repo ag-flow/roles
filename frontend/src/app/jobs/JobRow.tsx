@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
+import { accountName } from '@/lib/account-names';
 import { describeError } from '@/lib/api/client';
+import { listCredentials } from '@/lib/api/credentials';
 import { getJob } from '@/lib/api/jobs';
 import type { Job } from '@/lib/api/jobs';
 import { JobActions } from './JobActions';
@@ -15,10 +17,14 @@ function JobVideos({ jobId }: { jobId: string }) {
   const { data, error } = useSWR(['job', jobId], () => getJob(jobId), {
     refreshInterval: (latest) => (latest && latest.status !== 'in_progress' ? 0 : REFRESH_MS),
   });
+  // Sans les comptes, la liste reste lisible : seul leur nom manque.
+  const { data: accounts } = useSWR(['credentials'], () => listCredentials());
 
   if (error) return <p style={{ color: '#b91c1c', fontSize: 13 }}>{describeError(error)}</p>;
   if (!data) return <p style={{ color: '#6b7280', fontSize: 13 }}>Chargement…</p>;
   if (data.videos.length === 0) return null;
+
+  const names = new Map(accounts?.map((account) => [account.id, accountName(account)]));
 
   return (
     <ul
@@ -30,7 +36,7 @@ function JobVideos({ jobId }: { jobId: string }) {
         maxHeight: '75vh', overflowY: 'auto', margin: '12px 0 0', padding: 0, listStyle: 'none',
       }}
     >
-      {data.videos.map((video) => <VideoCard key={video.id} video={video} />)}
+      {data.videos.map((video) => <VideoCard key={video.id} video={video} account={names.get(video.account_id ?? '')} />)}
     </ul>
   );
 }

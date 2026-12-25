@@ -6,6 +6,7 @@ import type { FormEvent } from 'react';
 import useSWR from 'swr';
 import { describeError } from '@/lib/api/client';
 import { listJobs, submitJob } from '@/lib/api/jobs';
+import { BlockedAccounts } from './BlockedAccounts';
 import { JobRow } from './JobRow';
 import { MissingKeyNotice } from './MissingKeyNotice';
 import { PurgeAll } from './PurgeAll';
@@ -75,6 +76,7 @@ export default function JobsPage() {
       </div>
 
       <MissingKeyNotice />
+      <BlockedAccounts />
 
       {error && <p style={{ color: '#b91c1c' }}>{describeError(error)}</p>}
       {!jobs && !error && <p style={{ color: '#6b7280' }}>Chargement…</p>}

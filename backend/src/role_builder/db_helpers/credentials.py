@@ -48,8 +48,9 @@ async def insert_user_credential(
     query = (
         "INSERT INTO user_credentials "
         "(tenant_id, user_id, platform, label, secret_id, status, "
-        "last_validated_at, expires_at) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8) "
+        "last_validated_at, expires_at, number) "
+        "SELECT $1, $2, $3, $4, $5, $6, $7, $8, COALESCE(max(number), 0) + 1 "
+        "FROM user_credentials WHERE user_id = $2 AND platform = $3 "
         "RETURNING id"
     )
     async with pool.acquire() as conn:
@@ -76,12 +77,18 @@ async def list_credentials(
     """Comptes d'une personne, le dernier ajouté d'abord.
 
     `paused_until` : fin de la mise de côté après des échecs de suite, sinon None.
+    `failed_count` : appels ratés par la faute du compte, sur les `calls_count` faits.
     """
     rows = await pool.fetch(
         f"""
         WITH accounts AS ({ACCOUNTS})
-        SELECT c.*, CASE WHEN a.paused_until > now() THEN a.paused_until END AS paused_until
+        SELECT c.*, CASE WHEN a.paused_until > now() THEN a.paused_until END AS paused_until,
+               calls.calls_count, calls.failed_count
         FROM user_credentials c LEFT JOIN accounts a ON a.id = c.id
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS calls_count, count(*) FILTER (WHERE failed) AS failed_count
+            FROM account_calls WHERE credentials_id = c.id
+        ) calls
         WHERE c.user_id = $1 AND ($2::text IS NULL OR c.platform = $2)
         ORDER BY c.created_at DESC
         """,

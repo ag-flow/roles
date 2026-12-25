@@ -118,15 +118,23 @@ async def db_list_videos(source_id: UUID, *, pool: asyncpg.Pool) -> list[dict[st
             JOIN source_items i ON i.id = t.source_item_id
             WHERE i.source_id = $1 AND t.status = 'done'
             ORDER BY t.source_item_id, t.completed_at DESC
+        ), downloaded AS (
+            -- Le job plutôt que `account_calls`, dont les lignes partent avec un compte
+            -- révoqué : resterait alors le compte d'un essai précédent.
+            SELECT DISTINCT ON (j.source_item_id) j.source_item_id, j.credentials_id
+            FROM scraping_jobs j
+            WHERE j.source_id = $1 AND j.command = 'download' AND j.claimed_at IS NOT NULL
+            ORDER BY j.source_item_id, j.claimed_at DESC
         )
         SELECT i.id, i.url, i.title, i.duration_s, i.status, i.error,
                EXISTS (SELECT 1 FROM scraping_jobs j
                         WHERE j.source_item_id = i.id AND j.command = 'download'
                           AND j.status = 'processing') AS downloading,
                EXISTS (SELECT 1 FROM next_download n WHERE n.source_item_id = i.id) AS is_next,
-               t.provider_used AS transcribed_by
+               t.provider_used AS transcribed_by, d.credentials_id AS account_id
         FROM source_items i
         LEFT JOIN transcribed t ON t.source_item_id = i.id
+        LEFT JOIN downloaded d ON d.source_item_id = i.id
         WHERE i.source_id = $1
         ORDER BY {VIDEO_ORDER}
         """,

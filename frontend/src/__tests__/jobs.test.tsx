@@ -14,7 +14,7 @@ const JOB: Job = {
 };
 const VIDEO = {
   id: 'v1', url: 'https://youtu.be/v1', title: 'Première', duration_s: 60,
-  status: 'in_progress', step: 'audio_ready', error: null, transcribed_by: null, is_next: false,
+  status: 'in_progress', step: 'audio_ready', error: null, transcribed_by: null, account_id: null as string | null, is_next: false,
 };
 const calls: { method: string; url: string; body: unknown }[] = [];
 let jobs: Job[] = [];
@@ -22,6 +22,7 @@ let videos: unknown[] = [];
 let refusal: unknown = null;
 const KEY = { id: 'k1', provider: 'assemblyai', status: 'active', monthly_cap_usd: null, current_month_spend_usd: 0 };
 let keys: unknown[] = [];
+let accounts: unknown[] = [];
 let segments: { text: string }[] = [];
 
 beforeEach(() => {
@@ -30,6 +31,7 @@ beforeEach(() => {
   videos = [VIDEO];
   refusal = null;
   keys = [KEY];
+  accounts = [];
   segments = [{ text: 'Bonjour à tous.' }, { text: ' Bienvenue.' }];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
@@ -59,6 +61,7 @@ beforeEach(() => {
       jobs = [JOB, ...jobs];
       return Response.json(JOB, { status: 202 });
     }
+    if (url === '/api/credentials') return Response.json(accounts);
     if (url === '/api/transcription-keys') return Response.json(keys);
     if (url === '/api/results/v1') {
       return Response.json({ status: 'succeeded', result: { segments, model: 'universal-3-pro' }, expires_at: '2027-01-23T10:00:00Z' });
@@ -324,6 +327,50 @@ describe('Travaux', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lire le texte' }));
 
     expect(await screen.findByText(/Modèle universal-3-pro/)).toBeInTheDocument();
+  });
+
+  it('nomme les comptes bloqués, et eux seuls', async () => {
+    const account = { platform: 'instagram', label: null, status: 'active', paused_until: null, created_at: '2026-12-22T10:00:00Z' };
+    accounts = [
+      { ...account, id: 'c1', label: 'Sain' },
+      { ...account, id: 'c2', number: 2, paused_until: '2026-12-24T15:26:00Z' },
+      { ...account, id: 'c3', created_at: '2026-12-23T10:00:00Z', platform: 'youtube', label: 'Perso', status: 'invalid' },
+    ];
+    open();
+
+    const blocked = await screen.findByRole('list', { name: 'Comptes bloqués' });
+    expect([...blocked.children].map((e) => e.textContent)).toEqual([
+      expect.stringMatching(/^Instagram · Compte 2 : mis de côté jusqu’au 24\/12\/2026 .+, après 3 échecs de suite\.$/),
+      'YouTube · Perso : connexion refusée, il ne sert plus.',
+    ]);
+    expect(screen.getByRole('link', { name: 'Gérer les comptes' })).toHaveAttribute('href', '/my-stack/social-accounts');
+  });
+
+  it('n’affiche aucun bandeau quand tous les comptes servent', async () => {
+    accounts = [{ id: 'c1', platform: 'youtube', label: 'Sain', status: 'active', paused_until: null, created_at: '2026-12-22T10:00:00Z' }];
+    jobs = [JOB];
+    videos = [{ ...VIDEO, account_id: 'c1' }];
+    open();
+
+    expect(await screen.findByText('Téléchargement : Sain')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Comptes bloqués' })).not.toBeInTheDocument();
+  });
+
+  it('nomme le compte qui a téléchargé chaque vidéo', async () => {
+    const account = { platform: 'youtube', label: null, created_at: '2026-12-22T10:00:00Z' };
+    accounts = [
+      { ...account, id: 'c2', number: 2 },
+      { ...account, id: 'c1', label: 'Perso' },
+    ];
+    jobs = [{ ...JOB, status: 'succeeded' }];
+    videos = ['c1', 'c2', null, 'révoqué'].map((account_id, i) => ({ ...VIDEO, id: `v${i}`, account_id }));
+    open();
+
+    expect(await screen.findByText('Téléchargement : Perso')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Téléchargement : /).map((e) => e.textContent)).toEqual([
+      'Téléchargement : Perso',
+      'Téléchargement : Compte 2',
+    ]);
   });
 
   it('dit qu’une vidéo transcrite ne contient aucune parole', async () => {

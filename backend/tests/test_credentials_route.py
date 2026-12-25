@@ -28,6 +28,7 @@ def _make_cred_row(
         "user_id": user_id or uuid4(),
         "platform": platform,
         "label": "Mon compte YT",
+        "number": 1,
         "secret_id": secret_id or uuid4(),
         "status": "active",
         "last_validated_at": now,

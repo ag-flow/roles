@@ -1,6 +1,7 @@
 'use client';
 
 import type { RateLimit, UserCredential, CredentialStatus } from '@/lib/types';
+import { accountName } from '@/lib/account-names';
 import { RateLimitEditor } from '@/components/RateLimitEditor';
 import { StatusIndicator } from '@/components/StatusIndicator';
 import type { StatusKind } from '@/components/StatusIndicator';
@@ -17,6 +18,11 @@ const CALLS = { countLabel: 'Nombre d’appels', unit: 'appel(s)', plural: 'appe
 function formatDate(iso: string | null): string {
   if (!iso) return '—';
   return new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+function describeErrors({ calls_count, failed_count }: UserCredential): string {
+  if (calls_count === 0) return 'Aucun appel';
+  return `Erreurs : ${failed_count} sur ${calls_count} appel${calls_count > 1 ? 's' : ''}`;
 }
 
 // CredentialStatus is a subset of StatusKind — safe cast
@@ -56,7 +62,7 @@ export function AccountsList({ credentials, onTest, onDelete, onLimit }: Props) 
         >
           <div>
             <div style={{ fontWeight: 500, fontSize: '0.9rem' }}>
-              {c.label?.trim() || `Compte ${idx + 1}`}
+              {accountName(c)}
             </div>
             <div
               style={{
@@ -73,6 +79,7 @@ export function AccountsList({ credentials, onTest, onDelete, onLimit }: Props) 
               {c.expires_at !== null && (
                 <span>Expire : {formatDate(c.expires_at)}</span>
               )}
+              <span style={{ color: c.failed_count > 0 ? '#b91c1c' : undefined }}>{describeErrors(c)}</span>
             </div>
             {c.paused_until && (
               <div role="status" style={{ marginTop: 6, fontSize: 13, color: '#b45309' }}>

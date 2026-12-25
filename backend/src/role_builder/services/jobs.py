@@ -218,7 +218,7 @@ def _status(row: dict[str, Any]) -> tuple[JobStatus, str | None]:
 
 
 def _video(row: dict[str, Any], *, abandoned: str | None) -> JobVideo:
-    common = {key: row[key] for key in ("id", "url", "title", "duration_s")}
+    common = {key: row[key] for key in ("id", "url", "title", "duration_s", "account_id")}
     if row["status"] == "transcribed":
         return JobVideo(
             **common,
@@ -229,6 +229,9 @@ def _video(row: dict[str, Any], *, abandoned: str | None) -> JobVideo:
         )
     if row["status"] == "failed":
         return JobVideo(**common, status="failed", step=None, error=row["error"])
+    if row["status"] == "pending_download" and not row["downloading"]:
+        # Le compte d'un essai précédent : le prochain ne sera pas forcément le même.
+        common["account_id"] = None
     if abandoned:
         return JobVideo(**common, status="failed", step=None, error=abandoned)
     step = "downloading" if row["downloading"] else _STEPS.get(row["status"], "waiting")
