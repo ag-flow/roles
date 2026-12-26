@@ -21,7 +21,8 @@ Un seul programme et un seul yt-dlp. Chaque plateforme n'est qu'un petit module 
 `web` se passe de yt-dlp (`downloader/web_file.py`) : la recherche rend une seule vidéo sans appeler le
 site, le téléchargement reçoit le fichier (`downloader/fetch.py`) puis ffmpeg en tire le son. Titre : celui
 du fichier, sinon son nom. Taille maximale : `WEB_FILE_MAX_MB`, 2048 par défaut, comptée pendant la
-réception. Aucun compte, aucun cookie.
+réception. Celle-ci est abandonnée au bout de 20 minutes, sous 50 Ko/s en moyenne passé la première
+minute, ou s'il reste moins de 2 Go sur le volume. Aucun compte, aucun cookie.
 
 La liste d'un compte Instagram vient de **gallery-dl** (`downloader/instagram_account.py`) : yt-dlp ne
 sait plus la lire, et Instagram la réserve aux personnes connectées. Seules les vidéos sont gardées,
@@ -39,6 +40,8 @@ la vidéo, pas forcément sa voix.
 
 - Aucun accès à Docker, à la base ni au frontend ; aucun port publié. Le backend le joint par le
   réseau `downloads`, réservé à eux deux. C'est ce réseau qui tient lieu d'authentification.
+- Au démarrage, le service efface les dossiers de travail (`.partiel-*`) laissés par un arrêt brutal : il
+  doit donc être seul sur le volume.
 - Un processus par tâche, tué avec sa descendance si le backend raccroche ou au bout d'une heure.
 - Pour YouTube, Instagram et TikTok, seules leurs adresses sont acceptées, et seuls leurs extracteurs
   yt-dlp sont actifs : l'extracteur générique suivrait une redirection vers le réseau interne.
@@ -88,7 +91,7 @@ Réponse `200`, `application/x-ndjson`, un événement par ligne :
   aperçu : `discovered` les redonne toutes et clôt seul la recherche.
 - `details` accompagne `item_done` et `item_failed` quand la page de la vidéo a pu être lue : légende
   complète, date exacte et compte auteur, que la liste d'une chaîne ne donne pas toujours.
-  Pour `web` : titre et durée inscrits dans le fichier.
+  Pour `web` : titre inscrit dans le fichier, et durée du son obtenu.
 - `_exit` est **toujours** le dernier événement : `0` réussi, `2` tâche échouée, `3` vidéo échouée.
   Un flux qui s'arrête sans lui est une tâche interrompue.
 - Le fichier final, `{AUDIO_VOLUME_DIR}/{prefix}{item_id}.mp3`, apparaît par renommage : jamais de

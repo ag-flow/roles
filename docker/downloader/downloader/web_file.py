@@ -6,6 +6,7 @@ interne compris. `fetch` reçoit le fichier, ffmpeg en tire le son.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -22,6 +23,9 @@ from downloader.runner import OnLine, Result, execute
 FETCH: tuple[str, ...] = (sys.executable, "-I", str(Path(fetch.__file__)))
 _DEFAULT_MAX_MB = 2048
 _MAX_TITLE = 300
+# Plus court que la limite d'une tâche : l'hôte est quelconque, et les places sont comptées.
+RECEPTION_S = 1200.0
+_AUDIO_BITRATE = 32_000
 # Le contenu vient d'un inconnu. Sans ces deux listes, une liste de lecture déguisée en
 # .mp4 ferait ouvrir à ffmpeg d'autres adresses, ou des fichiers du service.
 _SAFE_INPUT = (
@@ -60,14 +64,20 @@ async def obtain(args: list[str], _on_line: OnLine | None = None) -> Result:
     """Reçoit le fichier de `args[0]` et en écrit le son dans le dossier `args[1]`."""
     url, workdir = args[0], Path(args[1])
     received = workdir / "recu"
-    returncode, _, reason = await execute([*FETCH, url, str(received), str(max_megabytes())])
+    try:
+        async with asyncio.timeout(RECEPTION_S):
+            returncode, _, reason = await execute(
+                [*FETCH, url, str(received), str(max_megabytes())]
+            )
+    except TimeoutError:
+        return _failure("ce site est trop lent")
     if returncode != 0:
         return _failure(reason.strip() or "fichier non reçu")
     source = [*_SAFE_INPUT, "-i", f"file:{received}"]
     returncode, sheet, _ = await execute(
         [
             _program("ffprobe"), "-v", "fatal", *source, "-of", "json",
-            "-show_entries", "stream=codec_type:format=duration:format_tags=title",
+            "-show_entries", "stream=codec_type:format_tags=title",
         ]
     )  # fmt: skip
     if returncode != 0:
@@ -76,31 +86,35 @@ async def obtain(args: list[str], _on_line: OnLine | None = None) -> Result:
     kinds = {stream.get("codec_type") for stream in probe.get("streams", [])}
     if "audio" not in kinds:
         return _failure("cette vidéo n'a pas de son" if "video" in kinds else _NOT_A_VIDEO)
-    (workdir / _DETAILS).write_text(json.dumps(_details(probe)), encoding="utf-8")
+    audio = workdir / "audio.mp3"
     returncode, _, _ = await execute(
         [
             _program("ffmpeg"), "-nostdin", "-v", "fatal", *source, "-vn", "-sn", "-dn",
-            "-ac", "1", "-ar", "16000", "-b:a", "32k", str(workdir / "audio.mp3"),
+            "-ac", "1", "-ar", "16000", "-b:a", str(_AUDIO_BITRATE), str(audio),
         ]
     )  # fmt: skip
-    return _failure(_NOT_A_VIDEO) if returncode != 0 else Result(0, "", "")
+    if returncode != 0:
+        return _failure(_NOT_A_VIDEO)
+    details = {
+        "title": _title(probe),
+        # Mesurée sur le son obtenu, à débit constant. Celle qu'annonce le fichier peut
+        # mentir, et elle sert à estimer la dépense avant chaque transcription.
+        "duration_s": round(audio.stat().st_size * 8 / _AUDIO_BITRATE),
+    }
+    (workdir / _DETAILS).write_text(json.dumps(details), encoding="utf-8")
+    return Result(0, "", "")
 
 
 def read_details(workdir: Path) -> dict[str, Any] | None:
-    """Titre et durée inscrits dans le fichier ; None s'il n'a pas pu être lu."""
+    """Titre et durée de la vidéo reçue ; None si son son n'a pas été obtenu."""
     sheet = workdir / _DETAILS
     return json.loads(sheet.read_text(encoding="utf-8")) if sheet.is_file() else None
 
 
-def _details(probe: dict[str, Any]) -> dict[str, Any]:
-    entry = probe.get("format", {})
+def _title(probe: dict[str, Any]) -> str | None:
     # Matroska écrit ses étiquettes en majuscules.
-    tags = {name.lower(): value for name, value in entry.get("tags", {}).items()}
-    duration = entry.get("duration")
-    return {
-        "title": tags.get("title", "").strip()[:_MAX_TITLE] or None,
-        "duration_s": round(float(duration)) if duration else None,
-    }
+    tags = {name.lower(): value for name, value in probe.get("format", {}).get("tags", {}).items()}
+    return tags.get("title", "").strip()[:_MAX_TITLE] or None
 
 
 def _failure(reason: str) -> Result:

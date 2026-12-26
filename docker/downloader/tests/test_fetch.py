@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import socket
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -36,12 +38,22 @@ class _Site(BaseHTTPRequestHandler):
         if self.path.startswith("/code/"):
             self.send_error(int(self.path.removeprefix("/code/")[:3]))
             return
+        if self.path == "/accent":
+            # Octets UTF-8 bruts, comme les envoient certains sites.
+            self.wfile.write("HTTP/1.0 302 Found\r\nLocation: /été.mp4\r\n\r\n".encode())
+            return
         self.send_response(200)
         if self.path == "/coupe.mp4":
             self.send_header("Content-Length", "500")
         elif self.path == "/annonce.mp4":
             self.send_header("Content-Length", str(MAX * 10))
         self.end_headers()
+        if self.path == "/goutte.mp4":
+            with contextlib.suppress(OSError):
+                for _ in range(100):
+                    self.wfile.write(b"x")
+                    time.sleep(0.02)
+            return
         self.wfile.write(b"x" * (MAX + 1) if self.path == "/muet.mp4" else b"video")
 
     def log_message(self, *_args: object) -> None:
@@ -214,3 +226,37 @@ def test_failure_says_why(site: str, tmp_path: Path, path: str, reason: str) -> 
 def test_malformed_address_is_refused(tmp_path: Path, url: str) -> None:
     with pytest.raises(fetch.FetchError, match="adresse invalide"):
         fetch.fetch(url, tmp_path / "v", MAX)
+
+
+@pytest.mark.usefixtures("trusted")
+def test_redirect_with_raw_accents_is_followed(site: str, tmp_path: Path) -> None:
+    fetch.fetch(f"{site}/accent", tmp_path / "v", MAX)
+
+    assert _Site.seen[-1] == "/%C3%A9t%C3%A9.mp4"
+
+
+@pytest.mark.parametrize("host", ["straße.de", "βόλος.gr", "a\u200db.fr"])
+def test_ambiguous_domain_is_refused(tmp_path: Path, host: str) -> None:
+    """Python lirait `strasse.de`, un autre site que celui ouvert par un navigateur."""
+    with pytest.raises(fetch.FetchError, match="adresse invalide"):
+        fetch.fetch(f"https://{host}/v.mp4", tmp_path / "v", MAX)
+
+
+@pytest.mark.usefixtures("trusted")
+def test_site_sending_drop_by_drop_is_dropped(
+    monkeypatch: pytest.MonkeyPatch, site: str, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(fetch, "GRACE_S", 0.1)
+
+    with pytest.raises(fetch.FetchError, match="trop lent"):
+        fetch.fetch(f"{site}/goutte.mp4", tmp_path / "v", MAX)
+
+
+@pytest.mark.usefixtures("trusted")
+def test_reception_stops_before_filling_the_disk(
+    monkeypatch: pytest.MonkeyPatch, site: str, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(fetch, "RESERVE_BYTES", 1 << 60)
+
+    with pytest.raises(fetch.FetchError, match="plus assez de place"):
+        fetch.fetch(f"{site}/v.mp4", tmp_path / "v", MAX)

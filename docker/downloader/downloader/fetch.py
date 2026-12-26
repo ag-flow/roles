@@ -13,9 +13,11 @@ import contextlib
 import errno
 import http.client
 import ipaddress
+import shutil
 import socket
 import ssl
 import sys
+import time
 from pathlib import Path
 from urllib.parse import SplitResult, quote, urljoin, urlsplit
 
@@ -23,6 +25,15 @@ _TIMEOUT_S = 30
 _MAX_REDIRECTS = 5
 _BLOCK_BYTES = 1 << 20
 _MEGABYTE = 1_000_000
+# Le délai de 30 s vaut pour chaque lecture : un octet de temps en temps le contourne, et
+# le site garderait une des rares places de téléchargement.
+GRACE_S = 60.0
+_MIN_BYTES_PER_S = 50_000
+# Le volume sert à tous les téléchargements, et plusieurs fichiers arrivent ensemble.
+RESERVE_BYTES = 2_000_000_000
+# Python transforme ces caractères (« ß » en « ss ») là où un navigateur les garde : le
+# nom désignerait un autre site.
+_AMBIGUOUS = "ßς\u200c\u200d"
 _REDIRECTS = (301, 302, 303, 307, 308)
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; roles-downloader)",
@@ -76,6 +87,8 @@ def _split(url: str) -> tuple[SplitResult, str, int]:
     """Adresse découpée, hôte et port ; tout autre protocole que http(s) est refusé."""
     try:
         parts = urlsplit(url)
+        if any(sign in (parts.hostname or "") for sign in _AMBIGUOUS):
+            raise FetchError(_INVALID)
         host = (parts.hostname or "").encode("idna").decode("ascii")
         port = parts.port
     except ValueError as exc:
@@ -118,10 +131,18 @@ def _open(url: str) -> http.client.HTTPResponse:
             return response
         response.close()
         try:
-            url = urljoin(url, location)
+            url = urljoin(url, _readable(location))
         except ValueError as exc:
             raise FetchError(_INVALID) from exc
     raise FetchError("trop de redirections")
+
+
+def _readable(location: str) -> str:
+    """http.client lit les en-têtes en latin-1 ; des accents bruts y sont en UTF-8."""
+    try:
+        return location.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        return location
 
 
 def _refuse_status(status: int) -> None:
@@ -144,8 +165,15 @@ def fetch(url: str, target: Path, max_bytes: int) -> None:
             if announced is not None and announced > max_bytes:
                 raise too_big
             received = 0
-            while block := response.read(_BLOCK_BYTES):
+            started = time.monotonic()
+            # `read1` rend ce qui est arrivé ; `read` attendrait un bloc entier.
+            while block := response.read1(_BLOCK_BYTES):
                 received += len(block)
+                elapsed = time.monotonic() - started
+                if elapsed > GRACE_S and received < elapsed * _MIN_BYTES_PER_S:
+                    raise FetchError("ce site est trop lent")
+                if shutil.disk_usage(target.parent).free < RESERVE_BYTES:
+                    raise FetchError("plus assez de place pour recevoir ce fichier")
                 # Comptée à l'arrivée : la taille annoncée peut manquer ou mentir.
                 if received > max_bytes:
                     raise too_big
@@ -154,7 +182,7 @@ def fetch(url: str, target: Path, max_bytes: int) -> None:
         raise FetchError("le certificat de ce site n'est pas valide") from exc
     except OSError as exc:
         if exc.errno == errno.ENOSPC:
-            raise FetchError("plus de place pour recevoir ce fichier") from exc
+            raise FetchError("plus assez de place pour recevoir ce fichier") from exc
         raise FetchError("la connexion à ce site a été interrompue") from exc
     except http.client.HTTPException as exc:
         raise FetchError("la connexion à ce site a été interrompue") from exc

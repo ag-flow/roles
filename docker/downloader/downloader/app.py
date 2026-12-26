@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import json
 import os
+import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -33,10 +34,17 @@ structlog.configure(
 log = structlog.get_logger(__name__)
 
 
+def _remove_leftovers(audio_dir: Path) -> None:
+    """Efface les dossiers de travail d'un service tué en route, avant toute tâche."""
+    for folder in audio_dir.glob("*/v2/*/.partiel-*"):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 @contextlib.asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Un réglage illisible arrête le démarrage, plutôt que chaque téléchargement.
     web_file.max_megabytes()
+    await asyncio.to_thread(_remove_leftovers, _audio_dir())
     folder = os.environ.get("YT_DLP_DIR")
     if not folder:
         # Sans dossier conservé, la version adoptée disparaîtrait au redéploiement.

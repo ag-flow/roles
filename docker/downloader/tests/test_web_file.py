@@ -7,6 +7,7 @@ import http.server
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -18,6 +19,7 @@ from typing import Any
 import pytest
 
 from downloader import tasks, web_file
+from downloader.app import app
 from downloader.models import TaskRequest
 from tests.test_models import VALID
 
@@ -224,3 +226,52 @@ def test_unusable_size_limit_is_refused(monkeypatch: pytest.MonkeyPatch, value: 
 def test_size_limit_defaults_to_two_gigabytes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("WEB_FILE_MAX_MB", raising=False)
     assert web_file.max_megabytes() == 2048
+
+
+@needs_ffmpeg
+async def test_duration_is_the_one_of_the_sound_obtained(
+    site: Any, folder: Path, audio_dir: Path
+) -> None:
+    """Elle sert à tenir le plafond de dépense : l'en-tête d'un fichier peut mentir."""
+    video = folder / "menteur.webm"
+    _ffmpeg(*_IMAGE, *_SOUND, str(video))
+    content = bytearray(video.read_bytes())
+    # Champ « Duration » de Matroska : un nombre sur 8 octets, en millisecondes.
+    place = content.index(b"\x44\x89\x88") + 3
+    content[place : place + 8] = struct.pack(">d", 9e15)
+    video.write_bytes(content)
+
+    events = await _run(audio_dir, f"{site[0]}/menteur.webm")
+
+    assert events[-2]["details"]["duration_s"] == 2
+
+
+async def test_endless_reception_is_abandoned(
+    audio_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un site qui n'en finit pas de répondre ne garde pas une place une heure."""
+    sleeper = tmp_path / "sleeper.py"
+    sleeper.write_text("import time; time.sleep(30)")
+    monkeypatch.setattr(web_file, "FETCH", (sys.executable, str(sleeper)))
+    monkeypatch.setattr(web_file, "RECEPTION_S", 0.2)
+
+    events = await _run(audio_dir, "https://exemple.fr/v.mp4")
+
+    assert events[-2]["error"] == "ce site est trop lent"
+
+
+async def test_start_removes_the_leftovers_of_a_killed_service(
+    audio_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = audio_dir / VALID["prefix"]
+    left = folder / ".partiel-abc"
+    left.mkdir(parents=True)
+    (left / "recu").write_bytes(b"x")
+    (folder / "v.mp3").write_bytes(b"son")
+
+    monkeypatch.setenv("AUDIO_VOLUME_DIR", str(audio_dir))
+    monkeypatch.delenv("YT_DLP_DIR", raising=False)
+    async with app.router.lifespan_context(app):
+        pass
+
+    assert list(folder.iterdir()) == [folder / "v.mp3"]
