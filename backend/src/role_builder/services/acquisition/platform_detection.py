@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from urllib.parse import urlparse
+from pathlib import PurePosixPath
+from urllib.parse import unquote, urlparse
 
 from role_builder.services.acquisition.errors import AcquisitionError
 
+# `web` n'y est pas : cette plateforme ne se déclare pas, elle se reconnaît au lien.
 _SUPPORTED_PLATFORMS = {"youtube", "instagram", "tiktok"}
 
 # Suffixes de domaine → plateforme : couvre les sous-domaines courants
@@ -16,6 +18,16 @@ _DOMAIN_SUFFIXES = {
     "instagram.com": "instagram",
     "tiktok.com": "tiktok",
 }
+
+# Même liste que le téléchargeur (`models.py`), qui ne partage aucun code avec le backend.
+_VIDEO_EXTENSIONS = {".mp4", ".m4v", ".mpeg", ".mpg", ".mov", ".webm"}
+
+
+def _is_video_file(path: str) -> bool:
+    """Reconnu au nom du fichier, sans appeler le site : la soumission répond aussitôt, et
+    accepter n'importe quelle page ferait du service un visiteur d'adresses arbitraires."""
+    path = unquote(path)
+    return not path.endswith("/") and PurePosixPath(path).suffix.lower() in _VIDEO_EXTENSIONS
 
 
 def _match_host(host: str) -> str | None:
@@ -54,6 +66,8 @@ def deduce_platform(url: str, *, platform_hint: str | None) -> str:
         raise AcquisitionError("INVALID_URL", f"cannot parse URL: {url!r}")
 
     platform = _match_host(parsed.hostname or parsed.netloc)
+    if platform is None and parsed.hostname and _is_video_file(parsed.path):
+        return "web"
     if platform is None:
         raise AcquisitionError("UNSUPPORTED_PLATFORM", f"unsupported host: {parsed.netloc!r}")
     return platform
@@ -75,6 +89,8 @@ def infer_source_type(platform: str, url: str) -> str:
     descriptive de traçabilité, jamais lue par ce lot pour changer de
     comportement.
     """
+    if platform == "web":
+        return "single"
     path = urlparse(url).path
     if any(marker in path for marker in _SINGLE_VIDEO_MARKERS.get(platform, ())):
         return "single"

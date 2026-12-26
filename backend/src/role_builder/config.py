@@ -165,6 +165,7 @@ class Settings(BaseSettings):
     backend_port: int | None = None
     frontend_port: int | None = None
     image_tag: str = ""
+    web_file_max_mb: int | None = None
     harpocrate_allow_insecure: str = ""
     keycloak_client_secret: SecretStr = SecretStr("")
     nextauth_secret: SecretStr = SecretStr("")

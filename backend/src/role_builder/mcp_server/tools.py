@@ -34,11 +34,13 @@ def caller_of(ctx: MCPContext) -> CurrentUser:
 
 
 async def submit_job(
-    url: Annotated[str, Field(description="Adresse https d'une vidéo ou d'une chaîne")],
+    url: Annotated[str, Field(description="Adresse https d'une vidéo, d'une chaîne ou d'un fichier vidéo")],
     ctx: MCPContext,
 ) -> dict[str, Any]:
     """Envoie une vidéo, une chaîne ou un compte à transcrire (YouTube, Instagram, TikTok).
 
+    Accepte aussi le lien direct d'un fichier vidéo hébergé sur un site (.mp4, .m4v, .mpeg, .mpg,
+    .mov, .webm ; plateforme `web`) : l'adresse du fichier, pas celle de la page qui le montre.
     Rend aussitôt le travail, sans attendre la transcription. Son `id` se suit avec
     roles__get_result. Une chaîne est prise en entier, une vidéo toutes les 5 minutes, et
     chaque transcription est payée par la clé de la personne.

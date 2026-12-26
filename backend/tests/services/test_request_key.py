@@ -63,3 +63,8 @@ def test_with_random_suffix_appends_four_hex_chars() -> None:
     assert prefix == "yt-clea-ux-2026-07-05"
     assert len(suffix) == 4
     int(suffix, 16)  # must be valid hex
+
+
+def test_build_request_key_base_for_a_video_file() -> None:
+    key = build_request_key_base("web", "https://a.fr/x/demo.mp4", today=date(2026, 12, 26))
+    assert key == "web-demo-mp4-2026-12-26"

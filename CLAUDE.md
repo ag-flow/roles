@@ -64,7 +64,7 @@ un document docflow par vidéo*.
 - **La consommation est une lecture simple**, répétable, **sans flag** : la donnée est disponible
   le temps du stockage, et pas une seconde de plus.
 - **Téléchargement : un service permanent**, `docker/downloader` (décidé le 2026-12-23, remplace les
-  conteneurs one-shot) : un seul yt-dlp, un module de réglages par plateforme, `POST /tasks` rend un
+  conteneurs one-shot) : un seul yt-dlp, un module de réglages par plateforme, et le lien direct d'un fichier vidéo (`web`) reçu sans yt-dlp, `POST /tasks` rend un
   flux NDJSON (contrat : `docs/specs/03-scrapers.md`). Il n'a **ni accès Docker, ni accès à la base,
   ni secret d'infrastructure**, et n'est joint que par le backend (réseau `downloads`). Les comptes
   sont **facultatifs**. L'audio passe par un **volume mappé sur un chemin local** du host :

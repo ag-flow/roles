@@ -59,3 +59,39 @@ def test_missing_scheme_is_completed() -> None:
 def test_unsafe_or_unknown_request_is_refused(fault: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         TaskRequest(**{**VALID, **fault})
+
+
+WEB: dict[str, Any] = {**VALID, "platform": "web"}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://exemple.fr/v.mp4", "https://exemple.fr/V.MP4", "http://exemple.fr/v.m4v?token=a.b",
+        "https://exemple.fr/a/v.1.mpeg", "https://exemple.fr/v.mpg", "https://exemple.fr/v.mov#t=1",
+        "https://exemple.fr/%C3%A9t%C3%A9%201.webm", "exemple.fr/v.mp4", "https://exemple.fr/v.mp4;s=1",
+    ],
+)  # fmt: skip
+def test_direct_link_to_a_video_file_is_accepted(url: str) -> None:
+    assert TaskRequest(**{**WEB, "url": url}).url.endswith(url)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        {"url": "https://exemple.fr/page"},
+        {"url": "https://exemple.fr/doc.pdf"},
+        {"url": "https://exemple.fr/page?f=v.mp4"},
+        {"url": "https://exemple.fr/v.mp4/"},
+        {"url": "https://exemple.mp4"},
+        {"url": "file:///etc/v.mp4"},
+        {"url": "https:///v.mp4"},
+        # Aucun compte n'existe pour un site quelconque : rien ne doit lui être envoyé.
+        {"url": "https://exemple.fr/v.mp4", "cookies_b64": "QQ=="},
+        # Une plateforme connue garde ses seuls domaines.
+        {"url": "https://exemple.fr/v.mp4", "platform": "youtube"},
+    ],
+)
+def test_other_link_is_refused_as_a_file(fault: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        TaskRequest(**{**WEB, **fault})

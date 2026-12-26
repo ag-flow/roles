@@ -13,7 +13,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from role_builder.mcp_server import library_tools, tools
 
 _INSTRUCTIONS = (
-    "Transcrit des vidéos YouTube, Instagram et TikTok. Envoyer un lien avec "
+    "Transcrit des vidéos YouTube, Instagram et TikTok, ou un fichier vidéo désigné par son "
+    "lien direct (MP4, MPEG…). Envoyer un lien avec "
     "roles__submit_job et le suivre par son id avec roles__get_result. Retrouver toutes les "
     "vidéos déjà envoyées, leur état et leur clé avec roles__list_videos, puis lire les textes "
     "de plusieurs clés à la fois avec roles__get_results. "

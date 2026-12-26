@@ -19,6 +19,7 @@ _PLATFORM_PREFIXES = {
     "youtube": "yt",
     "instagram": "ig",
     "tiktok": "tt",
+    "web": "web",
 }
 
 _MAX_HINT_LEN = 30

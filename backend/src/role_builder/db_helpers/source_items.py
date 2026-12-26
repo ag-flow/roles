@@ -127,6 +127,8 @@ async def db_set_details(
     caption: str | None,
     published_at: datetime | None,
     creator: str | None,
+    title: str | None = None,
+    duration_s: int | None = None,
     pool: asyncpg.Pool,
 ) -> None:
     """Précise une vidéo d'après sa propre page, sans la déplacer dans les listes.
@@ -141,6 +143,9 @@ async def db_set_details(
             -- Un producteur déjà connu reste : la vidéo quitterait sinon son groupe.
             creator = COALESCE(
                 creator, (SELECT s.creator FROM sources s WHERE s.id = source_id), $5),
+            -- Donnés pour un fichier web seulement : sa recherche n'ouvre pas le fichier.
+            title = COALESCE($6, title),
+            duration_s = COALESCE($7, duration_s),
             updated_at = now()
         WHERE source_id = $1 AND platform_item_id = $2
         """,
@@ -149,6 +154,8 @@ async def db_set_details(
         storable(caption),
         published_at,
         normalize_creator(creator),
+        storable(title),
+        duration_s,
     )
 
 

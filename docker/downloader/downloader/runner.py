@@ -1,4 +1,4 @@
-"""Lancement de yt-dlp : un processus par tâche, tué avec toute sa descendance."""
+"""Lancement des outils : un processus par tâche, tué avec toute sa descendance."""
 
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ def _reason(returncode: int, stderr: str) -> str:
 
 async def run_yt_dlp(args: list[str], on_line: OnLine | None = None) -> Result:
     """Exécute yt-dlp jusqu'au bout. Annulée, la coroutine tue le processus."""
-    returncode, stdout, stderr = await _execute(
+    returncode, stdout, stderr = await execute(
         [*current().command, *_COMMON_ARGS, *args], on_line
     )
     return Result(returncode=returncode, stdout=stdout, reason=_reason(returncode, stderr))
@@ -108,7 +108,7 @@ async def run_yt_dlp(args: list[str], on_line: OnLine | None = None) -> Result:
 
 async def run_gallery_dl(args: list[str], on_line: OnLine | None = None) -> Result:
     """Exécute gallery-dl, qui écrit ses erreurs dans sa réponse et non à part."""
-    returncode, stdout, stderr = await _execute([*_gallery_dl(), *args], on_line)
+    returncode, stdout, stderr = await execute([*_gallery_dl(), *args], on_line)
     if returncode == 0 and stdout.strip():
         return Result(returncode=0, stdout=stdout, reason="")
     reason = stderr.strip().splitlines()[-1][:_MAX_REASON] if stderr.strip() else "aucune réponse"
@@ -125,7 +125,10 @@ def _gallery_dl() -> list[str]:
     return [python, "-m", "gallery_dl"]
 
 
-async def _execute(command: list[str], on_line: OnLine | None) -> tuple[int, str, str]:
+async def execute(
+    command: list[str], on_line: OnLine | None = None
+) -> tuple[int, str, str]:
+    """Code de sortie, réponse et erreurs. Annulée, la coroutine tue le processus."""
     # Son moteur JavaScript est installé à côté de lui, et doit passer avant
     # celui d'une autre version.
     path = os.pathsep.join([os.path.dirname(command[0]), os.environ.get("PATH", os.defpath)])

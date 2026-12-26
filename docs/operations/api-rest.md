@@ -11,6 +11,9 @@ Forme exacte des échanges : `docs/contracts/roles-mcp.openapi.json`.
      -d '{"url": "https://www.youtube.com/watch?v=…"}'
    ```
 
+   Le lien direct d'un fichier vidéo hébergé sur un site convient aussi (`.mp4`, `.m4v`, `.mpeg`, `.mpg`,
+   `.mov`, `.webm`) : l'adresse du fichier, pas celle de la page. Sa plateforme est `web`. Le fichier doit
+   être public et ne pas dépasser 2 Go (`WEB_FILE_MAX_MB`, sur le téléchargeur).
 3. Suivre `GET /api/jobs/{id}` jusqu'à un `status` autre que `in_progress`.
 4. Lire chaque transcript : `GET /api/results/{id de la vidéo}`.
 5. Après un échec, `POST /api/jobs/{id}/retry` relance le lien refusé, ou les seules vidéos en échec.

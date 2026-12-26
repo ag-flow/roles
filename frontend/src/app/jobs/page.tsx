@@ -50,7 +50,7 @@ export default function JobsPage() {
 
         <form onSubmit={(e) => void send(e)} style={{ flex: '1 1 320px', maxWidth: 960 }}>
           <label htmlFor="job-url" style={{ display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 500 }}>
-            Lien d’une vidéo ou d’une chaîne (YouTube, Instagram, TikTok)
+            Lien d’une vidéo ou d’une chaîne (YouTube, Instagram, TikTok), ou lien direct d’un fichier vidéo (MP4, MPEG…)
           </label>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input

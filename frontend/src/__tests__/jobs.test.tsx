@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextDownload } from '@/app/jobs/NextDownload';
+import { platformLabel } from '@/app/jobs/labels';
 import JobsPage from '@/app/jobs/page';
 import type { Job } from '@/lib/api/jobs';
 
@@ -102,12 +103,39 @@ describe('Travaux', () => {
     expect(screen.getByLabelText(/Lien d’une vidéo/)).toHaveValue('');
   });
 
+  it('annonce qu’un fichier vidéo peut être envoyé par son lien direct', () => {
+    open();
+    const field = screen.getByLabelText(/Lien d’une vidéo ou d’une chaîne \(YouTube, Instagram, TikTok\)/);
+    expect(field).toBe(screen.getByLabelText(/lien direct d’un fichier vidéo \(MP4, MPEG…\)/));
+  });
+
+  it('nomme la plateforme d’un fichier, jamais « web »', () => {
+    expect(platformLabel('web')).toBe('Fichier vidéo');
+    expect(platformLabel('tiktok')).toBe('TikTok');
+  });
+
+  it('montre la raison d’un fichier en échec et le relance', async () => {
+    const url = 'https://exemple.fr/visuel/presentation.mp4';
+    jobs = [{
+      ...JOB, url, platform: 'web', title: 'presentation.mp4', status: 'failed',
+      error: 'fichier introuvable à cette adresse', counts: { ...COUNTS, failed: 1 },
+    }];
+    videos = [{ ...VIDEO, url, title: 'presentation.mp4', status: 'failed', step: null, error: 'fichier introuvable à cette adresse' }];
+    open();
+
+    expect((await screen.findAllByText(/fichier introuvable à cette adresse/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/\bweb\b/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Relancer' }));
+    await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: '/api/jobs/j1/retry', body: undefined }));
+  });
+
   it('garde le lien refusé et explique pourquoi', async () => {
     refusal = { code: 'UNSUPPORTED_PLATFORM', message: 'unsupported host', details: {} };
     open();
     send('https://example.org/v');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('ni YouTube, ni Instagram, ni TikTok');
+    expect(await screen.findByRole('alert')).toHaveTextContent('ni YouTube, ni Instagram, ni TikTok, ni celui d’un fichier vidéo');
+    expect(screen.getByRole('alert')).toHaveTextContent('l’adresse du fichier, pas celle de la page');
     expect(screen.getByLabelText(/Lien d’une vidéo/)).toHaveValue('https://example.org/v');
   });
 

@@ -19,6 +19,8 @@ def normalize_creator(name: str | None) -> str | None:
 
 def creator_from_url(platform: str, url: str) -> str | None:
     """Compte nommé par l'adresse ; None si elle ne le dit pas."""
+    if platform == "web":
+        return None
     # Décodé : un navigateur copie `@Cl%C3%A9a`, la plateforme répond `@Cléa`.
     first = unquote(urlparse(url).path.lstrip("/").split("/")[0])
     if platform == "instagram":

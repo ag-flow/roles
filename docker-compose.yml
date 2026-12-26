@@ -89,6 +89,7 @@ services:
     environment:
       AUDIO_VOLUME_DIR: ${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
       YT_DLP_DIR: /var/lib/yt-dlp
+      WEB_FILE_MAX_MB: ${WEB_FILE_MAX_MB:-2048}
     cap_drop: [ALL]
     # Écrire dans le dossier audio du serveur, quel qu'en soit le propriétaire.
     cap_add: [DAC_OVERRIDE]

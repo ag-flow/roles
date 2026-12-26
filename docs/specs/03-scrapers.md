@@ -16,6 +16,12 @@ Un seul programme et un seul yt-dlp. Chaque plateforme n'est qu'un petit module 
 | YouTube | oui, Shorts compris | oui, en entier |
 | TikTok | oui | oui, en entier |
 | Instagram | oui (publication, Reel) | oui, en entier, **avec un compte enregistré** |
+| `web` : fichier d'un site quelconque | oui, par son lien direct (`.mp4`, `.m4v`, `.mpeg`, `.mpg`, `.mov`, `.webm`) | non |
+
+`web` se passe de yt-dlp (`downloader/web_file.py`) : la recherche rend une seule vidéo sans appeler le
+site, le téléchargement reçoit le fichier (`downloader/fetch.py`) puis ffmpeg en tire le son. Titre : celui
+du fichier, sinon son nom. Taille maximale : `WEB_FILE_MAX_MB`, 2048 par défaut, comptée pendant la
+réception. Aucun compte, aucun cookie.
 
 La liste d'un compte Instagram vient de **gallery-dl** (`downloader/instagram_account.py`) : yt-dlp ne
 sait plus la lire, et Instagram la réserve aux personnes connectées. Seules les vidéos sont gardées,
@@ -34,8 +40,14 @@ la vidéo, pas forcément sa voix.
 - Aucun accès à Docker, à la base ni au frontend ; aucun port publié. Le backend le joint par le
   réseau `downloads`, réservé à eux deux. C'est ce réseau qui tient lieu d'authentification.
 - Un processus par tâche, tué avec sa descendance si le backend raccroche ou au bout d'une heure.
-- Seules les adresses des trois plateformes sont acceptées, et seuls leurs extracteurs yt-dlp sont
-  actifs : l'extracteur générique suivrait une redirection vers le réseau interne.
+- Pour YouTube, Instagram et TikTok, seules leurs adresses sont acceptées, et seuls leurs extracteurs
+  yt-dlp sont actifs : l'extracteur générique suivrait une redirection vers le réseau interne.
+- Pour `web`, l'hôte est quelconque : `fetch.py` ne contacte que l'internet public. Le nom est résolu une
+  fois, l'adresse IP obtenue est contrôlée, et c'est elle qui est contactée ; chaque redirection repasse par
+  là, en http(s) seulement. Un nom inconnu et une adresse interdite donnent la même raison : elle ne dit
+  rien du réseau interne.
+- ffmpeg n'ouvre d'un fichier `web` que des formats vidéo listés, et que ce fichier : une liste de lecture
+  déguisée en `.mp4` ne lui fait rien lire d'autre.
 - Les cookies arrivent dans le corps de la demande, passent par un fichier 0600 effacé en fin de
   tâche, et n'apparaissent ni dans les journaux ni dans les refus.
 
@@ -46,7 +58,7 @@ la vidéo, pas forcément sa voix.
 ```json
 {
   "task_id": "uuid du scraping_job",
-  "platform": "youtube | instagram | tiktok",
+  "platform": "youtube | instagram | tiktok | web",
   "command": "discover | download",
   "url": "https://...",
   "item_id": "identifiant de la vidéo (download)",
@@ -76,6 +88,7 @@ Réponse `200`, `application/x-ndjson`, un événement par ligne :
   aperçu : `discovered` les redonne toutes et clôt seul la recherche.
 - `details` accompagne `item_done` et `item_failed` quand la page de la vidéo a pu être lue : légende
   complète, date exacte et compte auteur, que la liste d'une chaîne ne donne pas toujours.
+  Pour `web` : titre et durée inscrits dans le fichier.
 - `_exit` est **toujours** le dernier événement : `0` réussi, `2` tâche échouée, `3` vidéo échouée.
   Un flux qui s'arrête sans lui est une tâche interrompue.
 - Le fichier final, `{AUDIO_VOLUME_DIR}/{prefix}{item_id}.mp3`, apparaît par renommage : jamais de

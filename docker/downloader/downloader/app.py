@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from downloader import runner, tasks, updater
+from downloader import runner, tasks, updater, web_file
 from downloader.models import TaskRequest
 
 structlog.configure(
@@ -35,6 +35,8 @@ log = structlog.get_logger(__name__)
 
 @contextlib.asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Un réglage illisible arrête le démarrage, plutôt que chaque téléchargement.
+    web_file.max_megabytes()
     folder = os.environ.get("YT_DLP_DIR")
     if not folder:
         # Sans dossier conservé, la version adoptée disparaîtrait au redéploiement.

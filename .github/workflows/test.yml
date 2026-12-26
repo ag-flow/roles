@@ -57,6 +57,8 @@ jobs:
         run: uv python install 3.12
       - name: Sync dependencies
         run: uv sync --extra dev
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Lint with ruff
         run: uv run ruff check downloader/ tests/
       - name: Run pytest

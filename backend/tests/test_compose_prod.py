@@ -88,7 +88,9 @@ def test_downloader_is_kept_away_from_the_rest() -> None:
         "backend",
         "downloader",
     ]
-    assert set(downloader["environment"]) == {"AUDIO_VOLUME_DIR", "YT_DLP_DIR"}
+    assert set(downloader["environment"]) == {
+        "AUDIO_VOLUME_DIR", "YT_DLP_DIR", "WEB_FILE_MAX_MB",
+    }  # fmt: skip
 
 
 def test_downloader_and_backend_share_the_audio_folder() -> None:

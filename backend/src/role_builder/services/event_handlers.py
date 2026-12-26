@@ -133,6 +133,8 @@ async def handle_scraper_event(
             caption=details.get("caption"),
             published_at=details.get("published_at"),
             creator=details.get("creator"),
+            title=details.get("title"),
+            duration_s=details.get("duration_s"),
             pool=pool,
         )
 

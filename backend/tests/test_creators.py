@@ -30,6 +30,8 @@ ADDRESSES = [
         *ADDRESSES,
         ("youtube", "https://www.youtube.com/@Cl%C3%A9a", "cléa"),
         ("youtube", "https://www.youtube.com/@a%00b", None),
+        # Un site quelconque ne nomme personne, même avec un « @ » dans son adresse.
+        ("web", "https://exemple.fr/@bob/v.mp4", None),
     ],
 )
 def test_creator_is_read_in_the_address(platform: str, url: str, creator: str | None) -> None:

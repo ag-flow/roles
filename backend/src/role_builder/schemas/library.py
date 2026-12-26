@@ -8,7 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-PlatformName = Literal["youtube", "instagram", "tiktok"]
+# `web` : fichier vidéo désigné par son lien direct, sur un site quelconque.
+PlatformName = Literal["youtube", "instagram", "tiktok", "web"]
 # `expired` : transcrite, mais le texte a dépassé sa durée de conservation.
 LibraryStatus = Literal["in_progress", "succeeded", "failed", "expired", "duplicate"]
 

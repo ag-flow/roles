@@ -98,7 +98,8 @@ function describeDuplicate({ original }: JobVideo): string {
 }
 
 export function platformLabel(platform: string): string {
-  const labels: Record<string, string> = PLATFORM_LABELS;
+  // « Fichier vidéo » ici et non avec les réseaux : on n'y enregistre pas de compte.
+  const labels: Record<string, string> = { ...PLATFORM_LABELS, web: 'Fichier vidéo' };
   return labels[platform] ?? platform;
 }
 

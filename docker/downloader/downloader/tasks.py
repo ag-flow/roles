@@ -18,7 +18,7 @@ from typing import Any
 
 import structlog
 
-from downloader import instagram_account
+from downloader import instagram_account, web_file
 from downloader.details import describe
 from downloader.models import TaskRequest
 from downloader.platforms import PLATFORMS
@@ -138,6 +138,9 @@ async def _discover(request: TaskRequest) -> AsyncIterator[Event]:
         async for event in _discover_instagram_account(request, name):
             yield event
         return
+    if request.platform == "web":
+        yield _discovered([web_file.describe_link(request.url)])
+        return
     platform = PLATFORMS[request.platform]
     args = [
         "--flat-playlist",
@@ -222,7 +225,24 @@ async def _download(request: TaskRequest, audio_dir: Path) -> AsyncIterator[Even
     # Dossier de travail sur le MÊME volume : le renommage final est atomique, et
     # un échec ne touche jamais l'audio d'un passage précédent.
     workdir = Path(tempfile.mkdtemp(prefix=".partiel-", dir=folder))
-    args = [
+    if request.platform == "web":
+        steps = _supervise(request, web_file.obtain, [request.url, str(workdir)])
+    else:
+        steps = _yt_dlp(request, _download_args(request, workdir))
+    try:
+        async for step in steps:
+            if isinstance(step, Result):
+                event = _store(request, step, workdir / "audio.mp3", folder)
+                # Même en échec : une vidéo sans son a encore sa légende.
+                yield event | _read_details(workdir, request)
+            else:
+                yield step
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _download_args(request: TaskRequest, workdir: Path) -> list[str]:
+    return [
         # Rythme d'un humain : enchaînées sans pause, les vidéos d'une chaîne
         # feraient bloquer l'adresse du serveur par la plateforme.
         "--sleep-interval",
@@ -247,21 +267,14 @@ async def _download(request: TaskRequest, audio_dir: Path) -> AsyncIterator[Even
         "-o",
         str(workdir / "audio.%(ext)s"),
     ]
-    try:
-        async for step in _yt_dlp(request, args):
-            if isinstance(step, Result):
-                event = _store(request, step, workdir / "audio.mp3", folder)
-                # Même en échec : une vidéo sans son a encore sa légende.
-                yield event | _read_details(workdir / "audio.info.json", request)
-            else:
-                yield step
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
 
 
-def _read_details(sheet: Path, request: TaskRequest) -> Event:
+def _read_details(workdir: Path, request: TaskRequest) -> Event:
+    if request.platform == "web":
+        details = web_file.read_details(workdir)
+        return {"details": details} if details else {}
     try:
-        entry = json.loads(sheet.read_text(encoding="utf-8"))
+        entry = json.loads((workdir / "audio.info.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         # Un complément : son absence ne doit pas perdre l'audio obtenu.
         return {}

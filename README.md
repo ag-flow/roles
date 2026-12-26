@@ -1,7 +1,7 @@
 # roles
 
 **Service de transcription** de l'écosystème ag.flow : `roles` scrape des sources vidéo
-(YouTube / Instagram / TikTok), transcrit l'audio, et **conserve les transcripts en base** le temps
+(YouTube / Instagram / TikTok, ou lien direct d'un fichier vidéo), transcrit l'audio, et **conserve les transcripts en base** le temps
 que l'appelant vienne les lire (30 jours par défaut, `RESULT_RETENTION_DAYS`). C'est tout.
 
 La **synthèse** est le travail de l'appelant et se fait hors de cette stack : `roles` ne connaît
