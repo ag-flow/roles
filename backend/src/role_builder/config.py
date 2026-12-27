@@ -26,6 +26,8 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="forbid",
+        # Une clef refusée peut être un secret : l'erreur la nomme, sans sa valeur.
+        hide_input_in_errors=True,
     )
 
     database_url: str

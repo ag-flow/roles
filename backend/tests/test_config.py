@@ -176,3 +176,17 @@ def test_settings_no_longer_knows_minio(monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     with pytest.raises(ValidationError):
         Settings(_env_file=str(env_file))  # type: ignore[call-arg]
+
+
+def test_unknown_env_key_is_refused_without_showing_its_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://test:test@localhost/test")
+    env_file = tmp_path / ".env"
+    env_file.write_text("OPENAI_API_KEY=sk-ne-pas-afficher\n", encoding="utf-8")
+
+    from role_builder.config import Settings
+
+    with pytest.raises(ValueError, match="openai_api_key") as refused:
+        Settings(_env_file=env_file)  # type: ignore[call-arg]
+    assert "sk-ne-pas-afficher" not in str(refused.value)

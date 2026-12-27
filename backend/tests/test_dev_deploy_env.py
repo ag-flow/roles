@@ -136,7 +136,8 @@ def test_worker_launcher_settings_are_dropped_but_a_filled_key_is_kept(tmp_path:
 
     output = _drop_obsolete(env_file)
 
-    # Une clé renseignée peut être la seule copie : elle est signalée, jamais effacée.
-    assert env_file.read_text("utf-8") == "OPENAI_API_KEY=sk-seule-copie\nIMAGE_TAG=dev\n"
+    # Une clé renseignée peut être la seule copie : mise en commentaire, jamais effacée.
+    assert env_file.read_text("utf-8") == "# OPENAI_API_KEY=sk-seule-copie\nIMAGE_TAG=dev\n"
     assert "NOTE : OPENAI_API_KEY" in output
     assert "sk-seule-copie" not in output
+    assert _drop_obsolete(env_file) == ""

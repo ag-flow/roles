@@ -274,12 +274,16 @@ unset -f _env_needs_generation
 # NOMS, jamais les valeurs — certaines sont des secrets.
 _env_drop_obsolete() {
     local pattern='^(MINIO_[A-Z_]+|DEPOSIT_[A-Z_]+|STUB_DEPOSIT_DIR|SCRAPER_IMAGE_TAG|DISABLE_DEPOSIT_WORKER|MCP_AUTH_TOKEN|LOCAL_ADMIN_(ENABLED|USER|PASSWORD|EMAIL)|WORKER_[A-Z_]+|DISABLE_WORKER_MANAGER)='
-    # Une clé payante renseignée peut être la seule copie : seules les vides partent.
-    local keys='^(OPENAI|DEEPGRAM|ASSEMBLYAI|SPEECHMATICS)_API_KEY='
-    sed -i -E "/${keys}\$/d" "$ENV_FILE"
+    # Une clé payante renseignée peut être la seule copie : mise en commentaire,
+    # elle ne bloque plus le démarrage et reste récupérable.
+    local keys='(OPENAI|DEEPGRAM|ASSEMBLYAI|SPEECHMATICS)_API_KEY='
+    sed -i -E "/^${keys}\$/d" "$ENV_FILE"
     local kept
-    kept="$(grep -oE "$keys" "$ENV_FILE" | tr -d '=' | tr '\n' ' ' || true)"
-    [ -n "$kept" ] && echo "NOTE : ${kept}ne sert plus (les clés se saisissent dans l'application) : à retirer de ${ENV_FILE}."
+    kept="$(grep -oE "^${keys}" "$ENV_FILE" | tr -d '=' | tr '\n' ' ' || true)"
+    if [ -n "$kept" ]; then
+        sed -i -E "s/^${keys}/# &/" "$ENV_FILE"
+        echo "NOTE : ${kept}ne sert plus (les clés se saisissent dans l'application), mis en commentaire dans ${ENV_FILE}."
+    fi
     local names
     names="$(grep -oE "$pattern" "$ENV_FILE" | tr -d '=' | tr '\n' ' ' || true)"
     [ -z "$names" ] && return 0
