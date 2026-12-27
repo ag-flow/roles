@@ -96,26 +96,6 @@ async def test_insert_job_returns_uuid(stub_conn: _StubConn, stub_pool: Any) -> 
     assert 2 in args
 
 
-async def test_reassign_pending_to_shared_updates_pending_only(
-    stub_conn: _StubConn, stub_pool: Any
-) -> None:
-    """reassign_pending_to_shared bascule worker_pool_id user_<id> -> shared_default
-    pour les jobs status='pending'. Retourne le nombre de lignes modifiées."""
-    from role_builder.db_helpers import transcription_jobs
-
-    stub_conn.execute_return = "UPDATE 4"
-
-    n = await transcription_jobs.reassign_pending_to_shared("user_xyz", pool=stub_pool)
-    assert n == 4
-
-    method, query, args = stub_conn.calls[0]
-    assert method == "execute"
-    assert "UPDATE transcription_jobs" in query
-    assert "shared_default" in query
-    assert "pending" in query
-    assert "user_xyz" in args
-
-
 async def test_cancel_pending_claimed_updates_by_source_id(
     stub_conn: _StubConn, stub_pool: Any
 ) -> None:

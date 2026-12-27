@@ -1,10 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import useSWR from 'swr';
 import { createSecret, SECRET_TYPE_LABELS, TRANSCRIPTION_SECRET_TYPES } from '@/lib/api/secrets';
 import type { SecretType } from '@/lib/api/secrets';
-import { listWallets } from '@/lib/api/wallets';
+import { StorageField, useWallets, walletIdFor } from '@/components/StorageField';
+import type { StorageChoice } from '@/components/StorageField';
 import type { CredentialPlatform } from '@/lib/types';
 import { CookiesFileInput } from '../social-accounts/CookiesFileInput';
 import { CookiesGuide } from '../social-accounts/CookiesGuide';
@@ -21,8 +21,6 @@ const TYPE_OPTIONS: SecretType[] = [
   'tiktok-cookies',
 ];
 
-const LOCAL_STORAGE_VALUE = 'local';
-
 function isCookiesType(t: SecretType): boolean {
   return t.endsWith('-cookies');
 }
@@ -32,33 +30,22 @@ function cookiesPlatform(t: SecretType): CredentialPlatform {
 }
 
 export function AddSecretModal({ onClose, onSaved }: Props) {
-  const { data: wallets } = useSWR(['wallets'], () => listWallets());
+  const { wallets, unreadable } = useWallets();
 
   const [secretType, setSecretType] = useState<SecretType>('assemblyai');
   const [label, setLabel] = useState('');
   const [apiKeyValue, setApiKeyValue] = useState('');
   const [cookiesB64, setCookiesB64] = useState('');
-  // null = pas encore touché par l'utilisateur → présélection calculée ci-dessous
-  const [storageChoice, setStorageChoice] = useState<string | null>(null);
+  const [storageChoice, setStorageChoice] = useState<StorageChoice>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const walletList = wallets ?? [];
-  const effectiveStorage =
-    storageChoice ?? (walletList.length > 0 ? walletList[0]!.id : LOCAL_STORAGE_VALUE);
-
   const cookiesMode = isCookiesType(secretType);
   const value = cookiesMode ? cookiesB64 : apiKeyValue;
+  const ready = label.trim() !== '' && value !== '' && wallets !== undefined;
 
   const handleSubmit = async () => {
-    if (!label.trim()) {
-      setError('Renseigne un libellé');
-      return;
-    }
-    if (!value) {
-      setError(cookiesMode ? 'Sélectionne un fichier cookies.txt' : 'Renseigne la valeur du secret');
-      return;
-    }
+    if (wallets === undefined) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -66,7 +53,7 @@ export function AddSecretModal({ onClose, onSaved }: Props) {
         secret_type: secretType,
         label: label.trim(),
         value,
-        wallet_id: effectiveStorage === LOCAL_STORAGE_VALUE ? null : effectiveStorage,
+        wallet_id: walletIdFor(storageChoice, wallets),
       });
       await onSaved();
     } catch (e) {
@@ -137,19 +124,14 @@ export function AddSecretModal({ onClose, onSaved }: Props) {
           </label>
         )}
 
-        <label style={{ display: 'block', marginBottom: 16 }}>
-          <span style={{ display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 500 }}>Stockage</span>
-          <select
-            value={effectiveStorage}
-            onChange={(e) => setStorageChoice(e.target.value)}
-            style={{ width: '100%', padding: '6px 10px', fontSize: 14, border: '1px solid #d1d5db', borderRadius: 4 }}
-          >
-            <option value={LOCAL_STORAGE_VALUE}>Local (base chiffrée)</option>
-            {walletList.map((w) => (
-              <option key={w.id} value={w.id}>{w.label}</option>
-            ))}
-          </select>
-        </label>
+        <div style={{ marginBottom: 16 }}>
+          <StorageField
+            wallets={wallets}
+            unreadable={unreadable}
+            choice={storageChoice}
+            onChange={setStorageChoice}
+          />
+        </div>
 
         {error !== null && <p style={{ color: '#dc2626', fontSize: 13, marginBottom: 12 }}>{error}</p>}
 
@@ -164,11 +146,11 @@ export function AddSecretModal({ onClose, onSaved }: Props) {
           <button
             type="button"
             onClick={() => void handleSubmit()}
-            disabled={submitting || !label.trim() || !value}
+            disabled={submitting || !ready}
             style={{
               background: '#2563eb', color: 'white', padding: '6px 14px', borderRadius: 4, border: 'none',
               cursor: 'pointer', fontSize: 13,
-              opacity: submitting || !label.trim() || !value ? 0.5 : 1,
+              opacity: submitting || !ready ? 0.5 : 1,
             }}
           >
             {submitting ? 'Ajout…' : 'Ajouter'}

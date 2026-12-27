@@ -245,7 +245,7 @@ fi
 # deux protections ne sont pas redondantes :
 #   * ce script pose la valeur sur la CIBLE DE DÉPLOIEMENT, où le répertoire
 #     existe réellement et est monté dans les conteneurs ;
-#   * les gardes de `worker_manager` / `audio_sweeper` et du téléchargeur
+#   * les gardes de `audio_sweeper` et du téléchargeur
 #     protègent tous les AUTRES contextes — au premier chef un backend lancé
 #     hors compose (`uvicorn --reload` en local), où aucun montage n'existe et
 #     où l'audio irait dans le système de fichiers éphémère d'un conteneur qui
@@ -273,7 +273,13 @@ unset -f _env_needs_generation
 # version antérieure bloquerait son démarrage hors compose. On journalise les
 # NOMS, jamais les valeurs — certaines sont des secrets.
 _env_drop_obsolete() {
-    local pattern='^(MINIO_[A-Z_]+|DEPOSIT_[A-Z_]+|STUB_DEPOSIT_DIR|SCRAPER_IMAGE_TAG|DISABLE_DEPOSIT_WORKER|MCP_AUTH_TOKEN|LOCAL_ADMIN_(ENABLED|USER|PASSWORD|EMAIL))='
+    local pattern='^(MINIO_[A-Z_]+|DEPOSIT_[A-Z_]+|STUB_DEPOSIT_DIR|SCRAPER_IMAGE_TAG|DISABLE_DEPOSIT_WORKER|MCP_AUTH_TOKEN|LOCAL_ADMIN_(ENABLED|USER|PASSWORD|EMAIL)|WORKER_[A-Z_]+|DISABLE_WORKER_MANAGER)='
+    # Une clé payante renseignée peut être la seule copie : seules les vides partent.
+    local keys='^(OPENAI|DEEPGRAM|ASSEMBLYAI|SPEECHMATICS)_API_KEY='
+    sed -i -E "/${keys}\$/d" "$ENV_FILE"
+    local kept
+    kept="$(grep -oE "$keys" "$ENV_FILE" | tr -d '=' | tr '\n' ' ' || true)"
+    [ -n "$kept" ] && echo "NOTE : ${kept}ne sert plus (les clés se saisissent dans l'application) : à retirer de ${ENV_FILE}."
     local names
     names="$(grep -oE "$pattern" "$ENV_FILE" | tr -d '=' | tr '\n' ' ' || true)"
     [ -z "$names" ] && return 0

@@ -46,7 +46,6 @@ def test_app_boots_with_mcp_mount_enabled(monkeypatch: pytest.MonkeyPatch) -> No
     )
     monkeypatch.setattr(settings, "disable_orchestrator", True, raising=False)
     monkeypatch.setattr(settings, "disable_ws_relay", True, raising=False)
-    monkeypatch.setattr(settings, "disable_worker_manager", True, raising=False)
     monkeypatch.setattr(settings, "disable_transcriber", True, raising=False)
     monkeypatch.setattr(settings, "disable_scheduler", True, raising=False)
     monkeypatch.setattr(settings, "disable_auth", True, raising=False)

@@ -44,22 +44,10 @@ services:
       TIKTOK_COOKIES_B64: ${TIKTOK_COOKIES_B64:-}
       MAX_CONCURRENT_SCRAPERS: ${MAX_CONCURRENT_SCRAPERS:-5}
       AUDIO_VOLUME_DIR: ${AUDIO_VOLUME_DIR:-/mnt/corpus-audio}
-      # Chemin sur le serveur. Jamais de défaut : il désarmerait les gardes du
-      # backend qui refusent un job dont l'audio serait perdu.
-      AUDIO_VOLUME_HOST_DIR: ${AUDIO_VOLUME_HOST_DIR:?à poser dans le .env}
       AUDIO_ORPHAN_RETENTION_H: ${AUDIO_ORPHAN_RETENTION_H:-48}
       AUDIO_DONE_RETENTION_H: ${AUDIO_DONE_RETENTION_H:-0}
       AUDIO_MIN_FREE_GB: ${AUDIO_MIN_FREE_GB:-5}
       AUDIO_SWEEP_INTERVAL_MIN: ${AUDIO_SWEEP_INTERVAL_MIN:-60}
-      # Transcription
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
-      ASSEMBLYAI_API_KEY: ${ASSEMBLYAI_API_KEY:-}
-      SPEECHMATICS_API_KEY: ${SPEECHMATICS_API_KEY:-}
-      WORKER_AUTO_STOP_THRESHOLD_S: ${WORKER_AUTO_STOP_THRESHOLD_S:-300}
-      WORKER_AUTO_STOP_PERIOD_S: ${WORKER_AUTO_STOP_PERIOD_S:-60}
-      GHCR_OWNER: ${GHCR_OWNER:-ag-flow}
-      WORKER_IMAGE_TAG: ${WORKER_IMAGE_TAG:-latest}
       # Connexion : Keycloak et/ou comptes locaux
       KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-}
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}

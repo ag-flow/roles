@@ -124,3 +124,19 @@ def test_new_env_file_lets_the_first_account_be_created() -> None:
     example = (SCRIPT.parent / ".env.example").read_text(encoding="utf-8")
 
     assert "AUTH_LOCAL_ENABLED=true" in example.splitlines()
+
+
+def test_worker_launcher_settings_are_dropped_but_a_filled_key_is_kept(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "WORKER_IMAGE_TAG=latest\nWORKER_AUTO_STOP_PERIOD_S=60\nDISABLE_WORKER_MANAGER=false\n"
+        "DEEPGRAM_API_KEY=\nOPENAI_API_KEY=sk-seule-copie\nIMAGE_TAG=dev\n",
+        encoding="utf-8",
+    )
+
+    output = _drop_obsolete(env_file)
+
+    # Une clé renseignée peut être la seule copie : elle est signalée, jamais effacée.
+    assert env_file.read_text("utf-8") == "OPENAI_API_KEY=sk-seule-copie\nIMAGE_TAG=dev\n"
+    assert "NOTE : OPENAI_API_KEY" in output
+    assert "sk-seule-copie" not in output

@@ -11,8 +11,9 @@ import {
   SECRET_TYPE_LABELS,
   TRANSCRIPTION_SECRET_TYPES,
 } from '@/lib/api/secrets';
-import { listWallets } from '@/lib/api/wallets';
-import { EMPTY_KEY, NewKeyForm, walletIdFor } from './NewKeyForm';
+import { useWallets, walletIdFor } from '@/components/StorageField';
+import type { Wallet } from '@/lib/api/wallets';
+import { EMPTY_KEY, NewKeyForm } from './NewKeyForm';
 import type { NewKey } from './NewKeyForm';
 import { RateLimitFields, toDraft, toRateLimit } from '@/components/RateLimitFields';
 
@@ -24,7 +25,7 @@ interface Props {
 export function AddKeyModal({ onClose, onSaved }: Props) {
   const { data: secrets, isLoading } = useSWR(['secrets'], () => listSecrets());
 
-  const { data: wallets, isLoading: walletsLoading } = useSWR(['wallets'], () => listWallets());
+  const { wallets, unreadable } = useWallets();
 
   const [secretId, setSecretId] = useState('');
   const [newKey, setNewKey] = useState<NewKey | null>(null);
@@ -44,8 +45,7 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
   // Rien à choisir dans la liste : la saisie s'ouvre d'elle-même.
   const typedKey = newKey ?? (hasSavedKeys ? null : EMPTY_KEY);
   const typedValue = typedKey?.value.trim() ?? '';
-  // Coffres encore inconnus : la clé partirait en base au lieu du coffre.
-  const hasKey = typedKey !== null ? typedValue !== '' && !walletsLoading : effectiveSecretId !== '';
+  const hasKey = typedKey !== null ? typedValue !== '' && wallets !== undefined : effectiveSecretId !== '';
   const rateLimit = toRateLimit(rateDraft);
   const ready = hasKey && rateLimit !== null;
 
@@ -57,12 +57,12 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
       ...rateLimit,
     });
 
-  const addTypedKey = async (typed: NewKey) => {
+  const addTypedKey = async (typed: NewKey, known: Wallet[]) => {
     const secret = await createSecret({
       secret_type: typed.service,
       label: label.trim() || SECRET_TYPE_LABELS[typed.service],
       value: typedValue,
-      wallet_id: walletIdFor(typed, wallets ?? []),
+      wallet_id: walletIdFor(typed.storage, known),
     });
     try {
       await addKey(secret.id);
@@ -77,7 +77,9 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
     setSubmitting(true);
     setError(null);
     try {
-      await (typedKey !== null ? addTypedKey(typedKey) : addKey(effectiveSecretId));
+      if (typedKey === null) await addKey(effectiveSecretId);
+      else if (wallets !== undefined) await addTypedKey(typedKey, wallets);
+      else return;
       await onSaved();
     } catch (e) {
       setError(describeError(e));
@@ -132,7 +134,12 @@ export function AddKeyModal({ onClose, onSaved }: Props) {
             </div>
 
             {typedKey !== null && (
-              <NewKeyForm newKey={typedKey} wallets={wallets ?? []} onChange={setNewKey} />
+              <NewKeyForm
+                newKey={typedKey}
+                wallets={wallets}
+                walletsUnreadable={unreadable}
+                onChange={setNewKey}
+              />
             )}
 
             <label style={{ display: 'block', marginBottom: 12 }}>

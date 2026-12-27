@@ -8,17 +8,20 @@ const calls: { method: string; url: string; body: unknown }[] = [];
 let secrets: unknown[] = [];
 let wallets: unknown[] = [];
 let keyStatus = 201;
+let walletsStatus = 200;
 
 beforeEach(() => {
   calls.length = 0;
   secrets = [SAVED];
   wallets = [];
   keyStatus = 201;
+  walletsStatus = 200;
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
     calls.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : undefined });
     if (method === 'DELETE') return new Response(null, { status: 204 });
-    if (method === 'GET') return Response.json(url === '/api/wallets' ? wallets : secrets);
+    if (url === '/api/wallets') return Response.json(wallets, { status: walletsStatus });
+    if (method === 'GET') return Response.json(secrets);
     if (url === '/api/secrets') return Response.json({ id: 'sec-new' }, { status: 201 });
     return Response.json(keyStatus === 201 ? { id: 'key-1' } : { detail: 'clé refusée' }, {
       status: keyStatus,
@@ -96,6 +99,16 @@ describe('AddKeyModal', () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(posts()[0]).toMatchObject({ body: { wallet_id: 'w1' } });
+  });
+
+  it('n’enregistre pas une nouvelle clé tant que les coffres sont illisibles', async () => {
+    secrets = [];
+    walletsStatus = 500;
+    open();
+    fireEvent.change(await screen.findByLabelText('Clé API'), { target: { value: 'k' } });
+
+    expect(await screen.findByText(/Impossible de lire tes coffres/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ajouter' })).toBeDisabled();
   });
 
   it('ouvre directement la saisie quand aucune clé n’est enregistrée', async () => {

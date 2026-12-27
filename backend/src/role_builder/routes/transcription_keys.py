@@ -47,39 +47,6 @@ router = APIRouter()
 log = structlog.get_logger(__name__)
 
 
-async def _trigger_worker_provisioning(user_id: UUID) -> None:
-    """Best-effort : log l'intention de provisionner les workers.
-
-    NOTE DETTE TECHNIQUE : WorkerManager est un singleton démarré dans le
-    lifespan FastAPI (app.state non exposé via Depends). Le triggering réel
-    nécessite un refactor pour exposer get_worker_manager comme Depends.
-    À reporter en Phase 2.
-    """
-    try:
-        log.info(
-            "transcription_keys.worker_provisioning_skipped",
-            user_id=str(user_id),
-            reason="worker_manager_not_exposed_via_depends",
-        )
-    except Exception:
-        log.exception("transcription_keys.worker_provisioning_failed", user_id=str(user_id))
-
-
-async def _trigger_worker_stop(key_id: UUID) -> None:
-    """Best-effort : log l'intention d'arrêter les workers d'une clé.
-
-    Même dette que _trigger_worker_provisioning.
-    """
-    try:
-        log.info(
-            "transcription_keys.worker_stop_skipped",
-            key_id=str(key_id),
-            reason="worker_manager_not_exposed_via_depends",
-        )
-    except Exception:
-        log.exception("transcription_keys.worker_stop_failed", key_id=str(key_id))
-
-
 @router.get("/transcription-keys", response_model=list[TranscriptionKeyOut])
 async def list_keys_endpoint(
     user: CurrentUser = Depends(get_current_user),
@@ -101,8 +68,7 @@ async def create_key_endpoint(
     2. Validation via l'API du provider
     3. Insertion des métadonnées en base (référence secret_id)
     4. Mise à jour du solde si retourné
-    5. Best-effort worker provisioning
-    6. Retour du DTO créé
+    5. Retour du DTO créé
     """
     secret, api_key = await resolve_selected_secret(
         secret_id=request.secret_id,
@@ -138,8 +104,6 @@ async def create_key_endpoint(
             checked_at=datetime.now(UTC),
             pool=db_pool.pool,
         )
-
-    await _trigger_worker_provisioning(user.user_id)
 
     log.info(
         "transcription_keys.created",
@@ -189,8 +153,6 @@ async def update_key_endpoint(
     update_kwargs = request.model_dump(exclude_none=True, exclude=rate_limit)
     if update_kwargs:
         await keys_helper.update_key_settings(key_id, pool=db_pool.pool, **update_kwargs)
-        if "workers_count" in update_kwargs:
-            await _trigger_worker_provisioning(user.user_id)
 
     row = await keys_helper.get_key(key_id, user_id=user.user_id, pool=db_pool.pool)
     if row is None:
@@ -319,7 +281,7 @@ async def delete_key_endpoint(
     key_id: UUID,
     user: CurrentUser = Depends(get_current_user),
 ) -> None:
-    """Supprime une clé : arrêt workers (best-effort), suppression BDD.
+    """Supprime une clé de la base.
 
     Le secret référencé n'est pas touché — il reste disponible dans
     /api/secrets pour une autre définition de service.
@@ -327,8 +289,6 @@ async def delete_key_endpoint(
     key = await keys_helper.get_key(key_id, user_id=user.user_id, pool=db_pool.pool)
     if key is None:
         raise HTTPException(status_code=404, detail="key not found")
-
-    await _trigger_worker_stop(key_id)
 
     await keys_helper.delete_key(key_id, pool=db_pool.pool)
     log.info("transcription_keys.deleted", key_id=str(key_id))

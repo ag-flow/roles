@@ -44,12 +44,8 @@ class Settings(BaseSettings):
     disable_ws_relay: bool = False
 
     # Volume audio, partagé entre le téléchargeur qui l'écrit, le backend qui le
-    # balaie et les workers qui le lisent. Chemin DANS les conteneurs.
+    # balaie et le lit pour le transcrire. Chemin DANS les conteneurs.
     audio_volume_dir: str = "/mnt/corpus-audio"
-    # Le même volume, côté host : le backend monte les workers dessus. Vide par
-    # défaut, volontairement : worker_manager refuse alors de démarrer un worker,
-    # qui ne verrait aucun audio.
-    audio_volume_host_dir: str = ""
     # Balayeur d'orphelins (tâche 6, cf. services/audio_sweeper.py) : un
     # répertoire monté n'a aucun cycle de vie propre, ce paramètre
     # en tient lieu. Un fichier reste tant qu'un
@@ -66,10 +62,7 @@ class Settings(BaseSettings):
     # audio_volume_dir, l'orchestrateur refuse tout nouveau job plutôt que de
     # remplir le disque en silence.
     audio_min_free_gb: int = 5
-    # Période du job périodique de balayage (scheduler.py). Paramétré comme
-    # worker_auto_stop_period_s plutôt que codé en dur : une période
-    # arbitraire à côté de périodes paramétrées inviterait un « pourquoi
-    # celle-ci est différente » que personne ne pourrait trancher.
+    # Période du job périodique de balayage (scheduler.py).
     audio_sweep_interval_min: int = 60
 
     # V3 — rétention des résultats de transcription, en jours. Au-delà, le
@@ -78,17 +71,6 @@ class Settings(BaseSettings):
     # (8 h 31, cadrage V3), sinon un appelant prévenu tard ne trouverait rien.
     result_retention_days: int = Field(default=30, ge=1)
 
-    # Sprint 3 — Transcription (clés API SaaS, vides = fallback shared)
-    openai_api_key: str = ""
-    deepgram_api_key: str = ""
-    assemblyai_api_key: str = ""
-    speechmatics_api_key: str = ""
-    # Workers user (provisioning + auto-stop loop interne backend)
-    worker_auto_stop_threshold_s: int = 300
-    worker_auto_stop_period_s: int = 60
-    worker_image_tag: str = "latest"
-    ghcr_owner: str = ""
-    disable_worker_manager: bool = False
     disable_transcriber: bool = False
 
     # CORS — origines autorisées (liste séparée par des virgules). Défaut « * »
@@ -166,6 +148,8 @@ class Settings(BaseSettings):
     frontend_port: int | None = None
     image_tag: str = ""
     web_file_max_mb: int | None = None
+    ghcr_owner: str = ""
+    audio_volume_host_dir: str = ""
     harpocrate_allow_insecure: str = ""
     keycloak_client_secret: SecretStr = SecretStr("")
     nextauth_secret: SecretStr = SecretStr("")

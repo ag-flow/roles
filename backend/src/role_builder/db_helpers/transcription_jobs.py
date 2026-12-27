@@ -2,8 +2,6 @@
 
 Helpers Sprint 3 :
 - insert_job : enqueue un job avec worker_pool_id (user_<uuid> ou shared_default)
-- reassign_pending_to_shared : bascule worker_pool_id user_X -> shared_default
-  pour les jobs encore pending (utilisé par credit_basculer sur exhausted)
 - list_jobs : monitoring / debug, filtres optionnels status + worker_pool_id
 
 Les jobs sont pris par le backend (cf. `transcription_queue.db_claim_next`).
@@ -87,29 +85,6 @@ async def has_job_for_item(source_item_id: UUID, *, pool: asyncpg.Pool) -> bool:
     """
     async with pool.acquire() as conn:
         return await conn.fetchval(query, source_item_id) is not None
-
-
-async def reassign_pending_to_shared(user_pool_id: str, *, pool: asyncpg.Pool) -> int:
-    """Bascule worker_pool_id=user_X -> 'shared_default' pour tous les jobs pending.
-
-    Retourne le nombre de lignes modifiées. Utilisé sur exhausted/invalid d'une
-    primary key — les jobs en cours ne sont pas touchés (status != 'pending').
-    """
-    query = (
-        "UPDATE transcription_jobs "
-        "SET worker_pool_id = 'shared_default', updated_at = now() "
-        "WHERE worker_pool_id = $1 AND status = 'pending'"
-    )
-    async with pool.acquire() as conn:
-        status = await conn.execute(query, user_pool_id)
-    # asyncpg execute() retourne 'UPDATE <n>' pour les UPDATE
-    parts = status.split()
-    if len(parts) >= 2 and parts[0].upper() == "UPDATE":
-        try:
-            return int(parts[1])
-        except ValueError:
-            return 0
-    return 0
 
 
 async def cancel_pending_claimed(source_id: UUID, *, pool: asyncpg.Pool) -> int:
