@@ -1,18 +1,16 @@
-"""File des transcriptions : prise, reprise et clôture des `transcription_jobs`.
+"""File des transcriptions : prise et reprise des `transcription_jobs`.
 
 Chaque changement d'état du job et de sa vidéo tient dans une seule transaction.
 """
 
 from __future__ import annotations
 
-import json
 from typing import Any
 from uuid import UUID
 
 import asyncpg
 
-from role_builder.db_helpers.job_resume import db_close_finished_pause, db_lock_request
-from role_builder.db_helpers.transcription_results import storable
+from role_builder.db_helpers.transcription_outcomes import db_set_item_status
 
 # Les clés servent dans l'ordre choisi par la personne : la suivante ne prend le
 # job que si les précédentes sont complètes (workers, rythme, plafond), refusées
@@ -108,7 +106,7 @@ async def db_claim_next(
             row["key_id"],
             row["provider_job_id"],
         )
-        await _set_item(conn, row["source_item_id"], "transcribing")
+        await db_set_item_status(conn, row["source_item_id"], "transcribing")
     return dict(row)
 
 
@@ -173,104 +171,3 @@ async def db_close_hopeless(*, max_wait_days: int, pool: asyncpg.Pool) -> int:
         max_wait_days,
     )
     return len(rows)
-
-
-async def db_store_result(
-    job_id: UUID,
-    *,
-    content: dict[str, Any],
-    provider: str,
-    cost_usd: float,
-    retry: bool = False,
-    pool: asyncpg.Pool,
-) -> bool:
-    """Écrit le transcript, clôt le job et compte la dépense ; False s'il est déjà clos.
-
-    `retry` : un essai précédent a échoué sans qu'on sache si la base l'avait validé.
-    """
-    payload = json.dumps(storable(content), allow_nan=False)
-    async with pool.acquire() as conn, conn.transaction():
-        await db_lock_request(job_id, conn=conn)
-        # Tant que sa tâche tourne, elle seule clôt le job : « done » est donc notre essai
-        # précédent, et compter de nouveau doublerait la dépense.
-        if retry and await conn.fetchval(
-            "SELECT status = 'done' FROM transcription_jobs WHERE id = $1", job_id
-        ):
-            return True
-        # `cancelled` compris : mis en pause en cours de route, le texte est payé.
-        job = await conn.fetchrow(
-            "UPDATE transcription_jobs SET status = 'done', provider_used = $2, "
-            "cost_estimate_usd = $3, error = NULL, completed_at = now(), updated_at = now() "
-            "WHERE id = $1 AND status IN ('claimed', 'cancelled') "
-            "RETURNING source_item_id, tenant_id, transcription_key_id",
-            job_id,
-            provider,
-            cost_usd,
-        )
-        await conn.execute(
-            "UPDATE user_transcription_keys "
-            "SET current_month_spend_usd = COALESCE(current_month_spend_usd, 0) + $2, "
-            "updated_at = now() "
-            "WHERE id = (SELECT transcription_key_id FROM transcription_jobs WHERE id = $1)",
-            job_id,
-            cost_usd,
-        )
-        if job is None:
-            return False
-        await conn.execute(
-            "INSERT INTO transcription_results (source_item_id, tenant_id, provider, content) "
-            "VALUES ($1, $2, $3, $4::jsonb)",
-            job["source_item_id"],
-            job["tenant_id"],
-            provider,
-            payload,
-        )
-        await _set_item(conn, job["source_item_id"], "transcribed")
-        await db_close_finished_pause(job["source_item_id"], conn=conn)
-    return True
-
-
-async def db_release(
-    job_id: UUID, *, error: str, delay_s: int, count_attempt: bool, pool: asyncpg.Pool
-) -> None:
-    """Remet un job en attente, à reprendre après `delay_s`."""
-    async with pool.acquire() as conn, conn.transaction():
-        item_id = await conn.fetchval(
-            "UPDATE transcription_jobs SET status = 'pending', error = $2, "
-            "attempts = attempts + $3, "
-            "next_attempt_at = now() + make_interval(secs => $4), "
-            "updated_at = now() WHERE id = $1 AND status = 'claimed' RETURNING source_item_id",
-            job_id,
-            error,
-            int(count_attempt),
-            float(delay_s),
-        )
-        if item_id is not None:
-            await _set_item(conn, item_id, "queued_transcription")
-
-
-async def db_fail(job_id: UUID, *, error: str, pool: asyncpg.Pool) -> None:
-    """Échec définitif du job et de sa vidéo ; en pause aussi, sinon la reprise le paierait encore."""
-    async with pool.acquire() as conn, conn.transaction():
-        await db_lock_request(job_id, conn=conn)
-        item_id = await conn.fetchval(
-            "UPDATE transcription_jobs SET status = 'failed', error = $2, "
-            "completed_at = now(), updated_at = now() "
-            "WHERE id = $1 AND status IN ('claimed', 'cancelled') RETURNING source_item_id",
-            job_id,
-            error,
-        )
-        if item_id is not None:
-            await _set_item(conn, item_id, "failed", error)
-            await db_close_finished_pause(item_id, conn=conn)
-
-
-async def _set_item(
-    conn: asyncpg.Connection, item_id: UUID, status: str, error: str | None = None
-) -> None:
-    await conn.execute(
-        "UPDATE source_items SET status = $2, error = $3, updated_at = now() WHERE id = $1",
-        item_id,
-        status,
-        error,
-    )

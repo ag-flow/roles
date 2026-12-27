@@ -15,7 +15,7 @@ import pytest
 from role_builder.db_helpers.credentials import delete_credential
 from role_builder.db_helpers.scraping_jobs import claim_next_pending_job
 from role_builder.db_helpers.transcription_jobs import fail_items_with_dead_transcription_jobs
-from role_builder.db_helpers.transcription_queue import db_store_result
+from role_builder.db_helpers.transcription_outcomes import db_store_result
 from role_builder.services import scraper_orchestrator
 from role_builder.services.event_handlers import handle_scraper_event
 from role_builder.services.scraper_orchestrator import ScraperOrchestrator
@@ -370,9 +370,11 @@ async def test_last_two_texts_arriving_together_end_the_pause(
     await _pause(client, job_id)
     ids = [row[0] for row in await pool.fetch("SELECT id FROM transcription_jobs")]
 
-    await asyncio.gather(
-        *(db_store_result(i, content={}, provider="p", cost_usd=0, pool=pool) for i in ids)
-    )
+    async def store(transcription_id: UUID) -> None:
+        async with pool.acquire() as conn, conn.transaction():
+            await db_store_result(transcription_id, content={}, provider="p", cost_usd=0, conn=conn)
+
+    await asyncio.gather(*(store(i) for i in ids))
 
     assert (await _read(client, job_id))["status"] == "succeeded"
 

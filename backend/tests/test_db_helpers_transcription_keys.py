@@ -321,14 +321,14 @@ async def test_update_key_balance_sends_update(stub_conn: _StubConn, stub_pool: 
     assert checked_at in args
 
 
-async def test_increment_spend_returns_new_total(stub_conn: _StubConn, stub_pool: Any) -> None:
+async def test_increment_spend_returns_new_total(stub_conn: Any) -> None:
     """increment_spend retourne le nouveau total via fetchval."""
     from role_builder.db_helpers import transcription_keys
 
     key_id = uuid4()
     stub_conn.fetchval_return = 15.75
 
-    result = await transcription_keys.increment_spend(key_id, 5.25, pool=stub_pool)
+    result = await transcription_keys.increment_spend(key_id, 5.25, conn=stub_conn)
 
     assert result == 15.75
     method, query, args = stub_conn.calls[0]

@@ -335,7 +335,8 @@ async def test_rate_counts_from_the_start_and_only_once(
     await pool.execute(
         "UPDATE transcription_jobs SET claimed_at = claimed_at - interval '4 minutes'"
     )
-    await db_record_launch(first["id"], None, pool=pool)
+    async with pool.acquire() as conn:
+        await db_record_launch(first["id"], None, conn=conn)
 
     assert await claim() is not None
     assert await claim() is None

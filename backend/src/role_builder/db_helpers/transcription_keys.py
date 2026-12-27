@@ -234,7 +234,7 @@ async def update_key_balance(
         await conn.execute(query, key_id, balance_usd, checked_at)
 
 
-async def increment_spend(key_id: UUID, amount_usd: float, *, pool: asyncpg.Pool) -> float:
+async def increment_spend(key_id: UUID, amount_usd: float, *, conn: asyncpg.Connection) -> float:
     """Ajoute une dépense et rend le nouveau total ; 0 si la clé vient d'être supprimée."""
     query = (
         "UPDATE user_transcription_keys "
@@ -242,8 +242,7 @@ async def increment_spend(key_id: UUID, amount_usd: float, *, pool: asyncpg.Pool
         "WHERE id = $1 "
         "RETURNING current_month_spend_usd"
     )
-    async with pool.acquire() as conn:
-        result = await conn.fetchval(query, key_id, amount_usd)
+    result = await conn.fetchval(query, key_id, amount_usd)
     return float(result or 0)
 
 

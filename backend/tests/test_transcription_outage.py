@@ -7,15 +7,14 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 import asyncpg
 import httpx
 import pytest
 import structlog
 
-from role_builder.db_helpers import transcription_queue as queue
-from role_builder.services.transcription import paid_write
+from role_builder.services.transcription import openai_whisper, paid_write
+from role_builder.services.transcription.errors import ProviderUnavailableError
 from role_builder.services.transcription.transcriber import Transcriber
 from tests.cuttable_database import CuttableDatabase, cuttable
 from tests.services.acquisition.conftest import pool  # noqa: F401
@@ -107,36 +106,103 @@ async def test_text_received_during_an_outage_is_stored_and_paid_once(
     assert await launches(pool) == 1
 
 
+@pytest.mark.parametrize("silent", [False, True])
+@pytest.mark.parametrize("rank", [1, 2])
+@pytest.mark.parametrize("provider", ["deepgram", "assemblyai"])
 async def test_answer_lost_after_the_commit_is_not_counted_twice(
+    pool: asyncpg.Pool,
+    database: CuttableDatabase,
+    services: Services,
+    tmp_path: Path,
+    provider: str,
+    rank: int,
+    silent: bool,
+) -> None:
+    """La base valide puis tombe : vu d'ici, impossible de le distinguer d'un échec.
+
+    Premier commit : l'envoi compté dans le rythme. Second : le texte, ou l'échec et son coût.
+    """
+    if silent and provider == "assemblyai":
+        pytest.skip("AssemblyAI ne facture pas une vidéo sans parole")
+    key_id = await add_key(pool, provider=provider)
+    job_id = await add_video(pool, tmp_path)
+    if silent:
+        services.deepgram.utterances = []
+    _after_answer(services, provider, lambda: database.lose_answer_of_commit(rank))
+
+    with structlog.testing.capture_logs() as logs:
+        await work(database.pool)
+
+    assert [line["event"] for line in logs].count("transcriber.database_down") == (
+        0 if rank == 1 and provider == "deepgram" else 1
+    )
+    assert (await job_state(pool, job_id))["job"] == ("failed" if silent else "done")
+    assert await spend(pool, key_id) == pytest.approx(HALF_HOUR[provider])
+    assert await launches(pool) == 1
+    assert await pool.fetchval("SELECT count(*) FROM transcription_results") == int(not silent)
+
+
+async def test_connection_gone_silent_is_replaced(
     pool: asyncpg.Pool,
     database: CuttableDatabase,
     services: Services,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """La base valide puis tombe : vu d'ici, impossible de le distinguer d'un échec."""
+    monkeypatch.setattr(paid_write, "ATTEMPT_S", 0.3)
     key_id = await add_key(pool, provider="deepgram")
     job_id = await add_video(pool, tmp_path)
-    store, calls = queue.db_store_result, 0
+    _after_answer(services, "deepgram", database.freeze)
 
-    async def lose_first_answer(*args: Any, **kwargs: Any) -> bool:
-        nonlocal calls
-        calls += 1
-        stored = await store(*args, **kwargs)
-        if calls == 1:
-            raise asyncpg.ConnectionDoesNotExistError("connexion perdue")
-        return stored
-
-    monkeypatch.setattr(queue, "db_store_result", lose_first_answer)
-
-    with structlog.testing.capture_logs() as logs:
+    async with asyncio.timeout(10):
         await work(database.pool)
 
-    assert calls == 2
     assert (await job_state(pool, job_id))["job"] == "done"
     assert await spend(pool, key_id) == pytest.approx(HALF_HOUR["deepgram"])
-    assert await pool.fetchval("SELECT count(*) FROM transcription_results") == 1
-    assert "transcriber.job_done" in [line["event"] for line in logs]
+    assert await launches(pool) == 1
+
+
+async def test_partly_paid_audio_is_counted_once_when_put_back(
+    pool: asyncpg.Pool, database: CuttableDatabase, tmp_path: Path, services: Services
+) -> None:
+    """OpenAI facture chaque morceau : le deuxième en panne, le premier reste dû."""
+    key_id = await add_key(pool, provider="openai-whisper")
+    job_id = await add_video(pool, tmp_path)
+
+    async def half(*_: Any, on_started: Callable[[None], Awaitable[None]], **__: Any) -> None:
+        await on_started(None)
+        database.lose_answer_of_commit(1)
+        error = ProviderUnavailableError("OpenAI indisponible")
+        error.billed_usd = 0.18
+        raise error
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(openai_whisper, "transcribe", half)
+        await work(database.pool)
+
+    state = await job_state(pool, job_id)
+    assert (state["job"], state["attempts"]) == ("pending", 1)
+    assert await spend(pool, key_id) == pytest.approx(0.18)
+
+
+async def test_refused_text_that_can_be_read_again_is_not_given_up(
+    pool: asyncpg.Pool, database: CuttableDatabase, services: Services, tmp_path: Path
+) -> None:
+    """AssemblyAI garde le texte : le relire ne coûte rien."""
+    await add_key(pool)
+    job_id = await add_video(pool, tmp_path)
+    await pool.execute(
+        "ALTER TABLE transcription_results ADD CONSTRAINT jamais CHECK (provider = '')"
+    )
+    await work(database.pool)
+    assert (await job_state(pool, job_id))["job"] == "pending"
+
+    await pool.execute("ALTER TABLE transcription_results DROP CONSTRAINT jamais")
+    await pool.execute("UPDATE transcription_jobs SET next_attempt_at = NULL")
+    await work(database.pool)
+
+    assert (await job_state(pool, job_id))["job"] == "done"
+    assert len(services.assemblyai.requests) == 1
 
 
 async def test_silent_video_paid_during_an_outage_is_not_sent_again(
@@ -230,53 +296,3 @@ async def test_shutdown_does_not_wait_for_the_database(
 
     [lost] = [line for line in logs if line["event"] == "transcriber.paid_work_lost"]
     assert lost["cost_usd"] == HALF_HOUR["deepgram"]
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        ConnectionRefusedError(),
-        TimeoutError(),
-        asyncpg.CannotConnectNowError("démarrage"),
-        asyncpg.AdminShutdownError("arrêt"),
-        asyncpg.InterfaceError("connection is closed"),
-        asyncpg.TooManyConnectionsError("complet"),
-        asyncpg.DiskFullError("disque plein"),
-        asyncpg.DeadlockDetectedError("interblocage"),
-    ],
-)
-async def test_passing_errors_are_tried_again(
-    error: Exception, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(paid_write, "FIRST_DELAY_S", 0)
-    seen: list[bool] = []
-
-    async def write(retry: bool) -> str:
-        seen.append(retry)
-        if not retry:
-            raise error
-        return "écrit"
-
-    assert await paid_write.db_insist(write, job_id=UUID(int=1), cost_usd=1.0) == "écrit"
-    assert seen == [False, True]
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        asyncpg.CheckViolationError("contrainte"),
-        asyncpg.exceptions._base.DataError("argument"),  # noqa: SLF001 — non exportée
-        ValueError("nan"),
-    ],
-)
-async def test_other_errors_are_raised_at_once(error: Exception) -> None:
-    calls = 0
-
-    async def write(retry: bool) -> None:
-        nonlocal calls
-        calls += 1
-        raise error
-
-    with pytest.raises(type(error)):
-        await paid_write.db_insist(write, job_id=UUID(int=1), cost_usd=1.0)
-    assert calls == 1

@@ -45,4 +45,5 @@ async def test_reset_empties_the_spend_of_this_key_only(
 
 
 async def test_spend_of_a_key_deleted_meanwhile_is_ignored(pool: asyncpg.Pool) -> None:
-    assert await increment_spend(uuid4(), 0.2, pool=pool) == 0
+    async with pool.acquire() as conn:
+        assert await increment_spend(uuid4(), 0.2, conn=conn) == 0
