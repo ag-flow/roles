@@ -13,6 +13,9 @@ se retire. C'est ce qui permet de retrouver une machine sans la redemander.
 |---|---|---|---|
 | `test1` | `host-test-23` | Déploiement et validation de la stack `roles` | 2026-10-08 |
 
+> **Injoignable depuis ce workspace, constaté le 2026-12-27** : `~/.ssh/config` est vide depuis le
+> 2026-12-22, l'alias ne se résout plus. À redemander, ou à retirer si la machine a été reprise.
+
 ### `test1` — ce qu'il y a derrière, vérifié le 2026-10-08
 
 Debian 12 (bookworm), 4 vCPU / 7 Go, Docker 29.8.1, disque 40 Go dont 23 Go utilisés (62 %).
