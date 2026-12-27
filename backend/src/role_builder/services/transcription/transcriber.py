@@ -25,7 +25,6 @@ from role_builder.services.transcription.errors import (
     KeyExhaustedError,
     KeyRefusedError,
     KeyUnreadableError,
-    ProviderError,
     ProviderJobLostError,
     ProviderUnavailableError,
     TranscriptionFailedError,
@@ -35,7 +34,6 @@ from role_builder.services.transcription.paid_write import (
     Write,
     db_insist,
     db_once,
-    may_pass,
 )
 
 log = structlog.get_logger(__name__)
@@ -105,6 +103,9 @@ class Transcriber:
     async def _run(self, job: dict[str, Any]) -> None:
         try:
             await self._transcribe_or_release(job)
+            # Après le texte et sa dépense, qu'un défaut de ce simple compte perdrait.
+            if job.get("launch_missed"):
+                await self._count_launch(job)
         except Exception:  # noqa: BLE001
             log.exception("transcriber.job_error", job_id=str(job["id"]))
             # Compté comme un essai : remis en attente sans limite, un défaut
@@ -116,12 +117,13 @@ class Transcriber:
         try:
             await self._transcribe(job)
         except KeyRefusedError as exc:
-            mark = keys.mark_exhausted if isinstance(exc, KeyExhaustedError) else keys.mark_invalid
-            await mark(job["key_id"], pool=self._pool)
-            log.warning("transcriber.key_refused", key_id=str(job["key_id"]), reason=str(exc))
+            # La dépense d'abord : si la base tombe, la clé sera refusée de nouveau.
             await self._release(
                 job, str(exc), delay_s=0, count_attempt=False, paid_usd=exc.billed_usd
             )
+            mark = keys.mark_exhausted if isinstance(exc, KeyExhaustedError) else keys.mark_invalid
+            await mark(job["key_id"], pool=self._pool)
+            log.warning("transcriber.key_refused", key_id=str(job["key_id"]), reason=str(exc))
         except KeyUnreadableError as exc:
             # Coffre injoignable : les vidéos n'y sont pour rien, aucune n'échoue.
             log.warning("transcriber.key_unreadable", key_id=str(job["key_id"]))
@@ -129,7 +131,7 @@ class Transcriber:
         except ProviderUnavailableError as exc:
             if isinstance(exc, ProviderJobLostError):
                 await launches.db_forget_provider_job(job["id"], pool=self._pool)
-            await self._retry_later(job, str(exc), paid_usd=exc.billed_usd)
+            await self._retry_later(job, str(exc), paid_usd=exc.billed_usd, owed_usd=exc.owed_usd)
         except TranscriptionFailedError as exc:
             await self._fail(job, str(exc), paid_usd=exc.billed_usd)
 
@@ -144,41 +146,35 @@ class Transcriber:
         if not api_key:
             raise KeyUnreadableError("clé de transcription illisible")
 
-        launch_missed = False
-
         async def started(provider_job_id: str | None) -> None:
-            nonlocal launch_missed
             if provider_job_id is not None:
                 job["provider_job_id"] = provider_job_id
-                await self._insist_launch(job, provider_job_id, cost_usd=None)
+                await db_insist(
+                    lambda conn, _: launches.db_record_launch(
+                        job["id"], provider_job_id, conn=conn
+                    ),
+                    pool=self._pool,
+                    job_id=job["id"],
+                    cost_usd=None,
+                    provider_job_id=provider_job_id,
+                )
                 return
             try:
-                await db_once(
-                    lambda conn, _: launches.db_record_launch(job["id"], None, conn=conn),
-                    pool=self._pool,
-                )
+                await self._count_launch(job)
             except Exception as exc:
-                if not may_pass(exc):
-                    raise
                 # Une erreur levée ici perdrait la réponse, déjà payée. D'ici le
                 # rattrapage, la file compte ce job parmi ceux qui se lancent.
-                launch_missed = True
+                log.warning("transcriber.launch_missed", reason=type(exc).__name__)
+                job["launch_missed"] = True
 
-        try:
-            content = await provider.transcribe(
-                audio,
-                api_key=api_key,
-                language=job["language"],
-                provider_job_id=job["provider_job_id"],
-                on_started=started,
-            )
-        except ProviderError as exc:
-            if launch_missed:
-                await self._insist_launch(job, None, cost_usd=exc.billed_usd)
-            raise
+        content = await provider.transcribe(
+            audio,
+            api_key=api_key,
+            language=job["language"],
+            provider_job_id=job["provider_job_id"],
+            on_started=started,
+        )
         cost = provider.cost_usd(content)
-        if launch_missed:
-            await self._insist_launch(job, None, cost_usd=cost)
         stored = await self._store(job, content, cost)
         log.info(
             "transcriber.job_done" if stored else "transcriber.duplicate_result_dropped",
@@ -191,15 +187,10 @@ class Transcriber:
         if settings.audio_done_retention_h == 0:
             await asyncio.to_thread(audio.unlink, missing_ok=True)
 
-    async def _insist_launch(
-        self, job: dict[str, Any], provider_job_id: str | None, *, cost_usd: float | None
-    ) -> None:
-        await db_insist(
-            lambda conn, _: launches.db_record_launch(job["id"], provider_job_id, conn=conn),
+    async def _count_launch(self, job: dict[str, Any]) -> None:
+        await db_once(
+            lambda conn, _: launches.db_record_launch(job["id"], None, conn=conn),
             pool=self._pool,
-            job_id=job["id"],
-            cost_usd=cost_usd,
-            provider_job_id=provider_job_id,
         )
 
     async def _store(self, job: dict[str, Any], content: dict[str, Any], cost: float) -> bool:
@@ -231,17 +222,19 @@ class Transcriber:
             reason = "transcript reçu, mais impossible à enregistrer"
             if job["provider_job_id"] is not None:
                 # Le service garde ce texte : le relire plus tard ne coûte rien.
-                raise ProviderUnavailableError(reason) from None
+                unread = ProviderUnavailableError(reason)
+                unread.owed_usd = cost
+                raise unread from None
             # Définitif : chaque nouvel essai paierait un texte que la base refusera encore.
             failure = TranscriptionFailedError(reason)
             failure.billed_usd = cost
             raise failure from None
 
     async def _retry_later(
-        self, job: dict[str, Any], reason: str, *, paid_usd: float = 0.0
+        self, job: dict[str, Any], reason: str, *, paid_usd: float = 0.0, owed_usd: float = 0.0
     ) -> None:
         if job["attempts"] + 1 >= MAX_ATTEMPTS:
-            await self._fail(job, reason, paid_usd=paid_usd)
+            await self._fail(job, reason, paid_usd=paid_usd + owed_usd)
             return
         delay_s = _FIRST_DELAY_S * 2 ** job["attempts"]
         log.warning(

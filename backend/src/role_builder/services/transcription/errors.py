@@ -8,6 +8,8 @@ class ProviderError(Exception):
 
     # Déjà facturé par le service alors qu'aucun transcript n'en sortira.
     billed_usd: float = 0.0
+    # Facturé aussi, mais le transcript peut encore être relu : à compter si on y renonce.
+    owed_usd: float = 0.0
 
 
 class TranscriptionFailedError(ProviderError):
