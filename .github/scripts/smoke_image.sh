@@ -27,6 +27,7 @@ case "$service" in
   backend)
     compose up -d --wait --wait-timeout 150 backend
     curl -fsS http://localhost:8000/health/
+    compose exec -T backend test -s /app/docs/contracts/roles-mcp.openapi.json
     # Base neuve : l'inscription du premier admin doit être proposée.
     curl -fsS http://localhost:8000/api/auth/bootstrap | grep -q '"required":true'
     ;;

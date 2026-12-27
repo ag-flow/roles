@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import useSWR from 'swr';
@@ -51,7 +52,10 @@ export default function ApiKeysPage() {
       <h2 style={{ fontSize: '1.125rem', margin: '0 0 6px' }}>Clés d’API</h2>
       <p style={{ margin: '0 0 16px', fontSize: 14, color: '#4b5563' }}>
         Une clé permet à un programme d’envoyer des travaux en ton nom et d’en lire les résultats. Elle ne donne pas
-        accès à tes secrets.
+        accès à tes secrets.{' '}
+        <Link href="/my-stack/api-keys/contract" style={{ color: '#2563eb' }}>
+          Consulter le contrat de l’API (OpenAPI)
+        </Link>
       </p>
 
       {created && <NewKeyPanel key={created.id} created={created} onClose={() => setCreated(null)} />}

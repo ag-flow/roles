@@ -31,6 +31,8 @@ COPY backend/src/ /app/src/
 # Bundle des migrations DB pour exécution automatique au startup
 # (cf. role_builder.migrations.run_migrations appelé dans le lifespan).
 COPY migrations/ /app/migrations/
+# Affiché dans « Ma stack › Clés d'API » (cf. role_builder.routes.contract).
+COPY docs/contracts/ /app/docs/contracts/
 
 ENV PYTHONPATH=/app/src
 

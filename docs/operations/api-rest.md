@@ -1,6 +1,7 @@
 # Envoyer un travail depuis un programme
 
-Forme exacte des échanges : `docs/contracts/roles-mcp.openapi.json`.
+Forme exacte des échanges : « Ma stack › Clés d'API › Consulter le contrat de l'API », à lire ou à
+télécharger (Postman, n8n…). Source : `docs/contracts/roles-mcp.openapi.json`.
 
 1. Dans « Ma stack › Clés d'API », créer une clé et la copier : elle n'est affichée qu'une fois.
 2. Envoyer un lien, de vidéo ou de chaîne. La réponse porte l'`id` du travail :

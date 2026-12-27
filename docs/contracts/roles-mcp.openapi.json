@@ -20,9 +20,29 @@
       "description": "Backend local"
     }
   ],
+  "tags": [
+    {
+      "name": "Travaux",
+      "description": "Envoyer un lien, le suivre, lire les textes. Avec une clé d'API."
+    },
+    {
+      "name": "MCP",
+      "description": "Les mêmes travaux, pour un agent. Outils décrits dans les schémas `*Input` et `*Output`."
+    },
+    {
+      "name": "OAuth",
+      "description": "Connexion de Claude au MCP sans clé."
+    },
+    {
+      "name": "État"
+    }
+  ],
   "paths": {
     "/mcp": {
       "post": {
+        "tags": [
+          "MCP"
+        ],
         "operationId": "mcpStreamableHttp",
         "summary": "Endpoint MCP streamable-http — porte tous les appels de tools roles__*",
         "description": "Corps JSON-RPC MCP (`tools/list`, `tools/call`). Les schémas des outils sont dans `components.schemas`.",
@@ -92,6 +112,9 @@
     },
     "/.well-known/oauth-protected-resource/mcp": {
       "get": {
+        "tags": [
+          "OAuth"
+        ],
         "operationId": "oauthProtectedResource",
         "summary": "Qui délivre les accès au MCP (RFC 9728)",
         "security": [],
@@ -140,6 +163,9 @@
     },
     "/.well-known/oauth-protected-resource": {
       "get": {
+        "tags": [
+          "OAuth"
+        ],
         "operationId": "oauthProtectedResourceRoot",
         "summary": "Même document, à la racine",
         "security": [],
@@ -188,6 +214,9 @@
     },
     "/.well-known/oauth-authorization-server": {
       "get": {
+        "tags": [
+          "OAuth"
+        ],
         "operationId": "oauthAuthorizationServer",
         "summary": "Comment demander un accès (RFC 8414)",
         "security": [],
@@ -258,6 +287,9 @@
     },
     "/oauth/token": {
       "post": {
+        "tags": [
+          "OAuth"
+        ],
         "operationId": "oauthToken",
         "summary": "Échanger un code ou un jeton de rafraîchissement",
         "security": [],
@@ -359,6 +391,9 @@
     },
     "/health/": {
       "get": {
+        "tags": [
+          "État"
+        ],
         "operationId": "health",
         "summary": "Sonde de santé",
         "description": "Ne renvoie **jamais** 5xx : une base indisponible donne `db: false` avec un 200, pour qu'un orchestrateur ne tue pas un conteneur dont seule la base est en panne.",
@@ -392,6 +427,9 @@
     },
     "/api/results/{item_id}": {
       "get": {
+        "tags": [
+          "Travaux"
+        ],
         "operationId": "readResult",
         "summary": "Lire le résultat d'une vidéo",
         "description": "Équivalent REST de roles__get_result.",
@@ -456,6 +494,9 @@
     },
     "/api/jobs": {
       "post": {
+        "tags": [
+          "Travaux"
+        ],
         "operationId": "submitJob",
         "summary": "Envoyer un lien",
         "description": "Vidéo, chaîne, ou lien direct d'un fichier vidéo. Le lien est enregistré et la réponse part aussitôt ; suivre avec GET /api/jobs/{job_id}.",
@@ -507,6 +548,9 @@
         }
       },
       "get": {
+        "tags": [
+          "Travaux"
+        ],
         "operationId": "listJobs",
         "summary": "Lister ses travaux",
         "description": "Du plus récent au plus ancien.",
@@ -556,6 +600,9 @@
     },
     "/api/jobs/{job_id}": {
       "get": {
+        "tags": [
+          "Travaux"
+        ],
         "operationId": "readJob",
         "summary": "Suivre un travail",
         "description": "Rend l'avancement de chaque vidéo, pas son transcript : celui-ci se lit avec GET /api/results/{item_id}, `item_id` étant l'`id` de la vidéo.",
@@ -608,6 +655,9 @@
         }
       },
       "patch": {
+        "tags": [
+          "Travaux"
+        ],
         "operationId": "setJobPace",
         "summary": "Régler le rythme d'une chaîne",
         "description": "Vaut dès la vidéo suivante.",
@@ -670,6 +720,9 @@
         }
       },
       "delete": {
+        "tags": [
+          "Travaux"
+        ],
         "operationId": "purgeJob",
         "summary": "Purger un travail",
         "description": "Supprime pour toujours un travail fini ou en pause, ses vidéos, leurs textes et leurs audios. Ses ids deviennent inconnus, en REST comme en MCP. La dépense du mois reste comptée. Réservé à une session : une clé d'API est refusée.",
@@ -727,6 +780,9 @@
     },
     "/api/jobs/{job_id}/retry": {
       "post": {
+        "tags": [
+          "Travaux"
+        ],
         "operationId": "retryJob",
         "summary": "Relancer un travail",
         "description": "Relance la recherche des vidéos si le lien avait été refusé, sinon les seules vidéos en échec. Les comptes de plateforme de la personne servent à tour de rôle ; la relance réessaie aussitôt ceux mis de côté après des échecs.",
@@ -791,6 +847,9 @@
     },
     "/api/jobs/{job_id}/videos/{video_id}/retry": {
       "post": {
+        "tags": [
+          "Travaux"
+        ],
         "operationId": "retryVideo",
         "summary": "Relancer une vidéo",
         "description": "Relance une seule vidéo en échec. Elle passe devant les chaînes, comme une vidéo envoyée seule, sans attendre la chaîne précédente ni la retenir ; le rythme de sa chaîne et des comptes s'applique toujours. Comme pour un travail, les comptes mis de côté sont réessayés aussitôt. Sur un doublon (`duplicate`), annule le rapprochement pour toujours : la vidéo est téléchargée et transcrite, à la reprise si son travail est en pause.",
@@ -865,6 +924,9 @@
     },
     "/api/jobs/{job_id}/cancel": {
       "post": {
+        "tags": [
+          "Travaux"
+        ],
         "operationId": "cancelJob",
         "summary": "Mettre un travail en pause",
         "description": "Plus rien n'est téléchargé ni transcrit, sauf ce qui a déjà démarré. Les textes déjà obtenus restent lisibles. `/resume` reprend le travail là où il en était.",
@@ -929,6 +991,9 @@
     },
     "/api/jobs/{job_id}/resume": {
       "post": {
+        "tags": [
+          "Travaux"
+        ],
         "operationId": "resumeJob",
         "summary": "Reprendre un travail en pause",
         "description": "Reprend ce que la pause a laissé : la recherche des vidéos, sinon les vidéos restantes. Un audio encore présent n'est pas téléchargé de nouveau, une transcription en cours n'est pas payée deux fois. Les vidéos en échec se relancent à part, par `/retry`.",
@@ -1342,6 +1407,16 @@
               }
             ],
             "default": null
+          }
+        },
+        "example": {
+          "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+          "callback": {
+            "url": "https://mon-service.example/fini/{id}",
+            "headers": {
+              "Authorization": "Bearer jeton-de-mon-service"
+            },
+            "hmac_secret": "secret-partage"
           }
         }
       },

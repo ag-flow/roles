@@ -26,6 +26,7 @@ from role_builder.routes import (
     api_keys,
     apps,
     auth_local,
+    contract,
     credentials,
     health,
     jobs,
@@ -219,6 +220,7 @@ app.include_router(wallets.router, prefix="/api", tags=["wallets"])
 app.include_router(user_secrets.router, prefix="/api", tags=["secrets"])
 app.include_router(jobs.router, prefix="/api", tags=["jobs"])
 app.include_router(api_keys.router, prefix="/api", tags=["api-keys"])
+app.include_router(contract.router, prefix="/api", tags=["contract"])
 app.include_router(results.router, prefix="/api", tags=["results"])
 app.include_router(retention.router, prefix="/api", tags=["retention"])
 app.include_router(version_route.router, prefix="/api", tags=["version"])
