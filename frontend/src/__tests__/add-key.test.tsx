@@ -109,7 +109,6 @@ describe('AddKeyModal', () => {
     ['openai-whisper', 'OpenAI Whisper', 'platform.openai.com'],
     ['deepgram', 'Deepgram', 'console.deepgram.com'],
     ['assemblyai', 'AssemblyAI', 'www.assemblyai.com'],
-    ['speechmatics', 'Speechmatics', 'portal.speechmatics.com'],
   ])('donne le lien du site où créer la clé : %s', async (service, name, host) => {
     secrets = [];
     open();
@@ -119,6 +118,20 @@ describe('AddKeyModal', () => {
     expect(new URL(link.getAttribute('href') ?? '').host).toBe(host);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('ne propose que les services qui transcrivent, AssemblyAI en premier', async () => {
+    secrets = [{ id: 's', secret_type: 'speechmatics', label: 'Clé inutilisable' }];
+    open();
+
+    const service = await screen.findByLabelText<HTMLSelectElement>('Service');
+    expect([...service.options].map((o) => o.value)).toEqual([
+      'assemblyai',
+      'deepgram',
+      'openai-whisper',
+    ]);
+    expect(service.value).toBe('assemblyai');
+    expect(screen.queryByText(/Clé inutilisable/)).not.toBeInTheDocument();
   });
 
   it('revient à la liste en refermant la saisie', async () => {

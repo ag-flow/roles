@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { createSecret, SECRET_TYPE_LABELS } from '@/lib/api/secrets';
+import { createSecret, SECRET_TYPE_LABELS, TRANSCRIPTION_SECRET_TYPES } from '@/lib/api/secrets';
 import type { SecretType } from '@/lib/api/secrets';
 import { listWallets } from '@/lib/api/wallets';
 import type { CredentialPlatform } from '@/lib/types';
@@ -15,10 +15,7 @@ interface Props {
 }
 
 const TYPE_OPTIONS: SecretType[] = [
-  'openai-whisper',
-  'deepgram',
-  'assemblyai',
-  'speechmatics',
+  ...TRANSCRIPTION_SECRET_TYPES,
   'youtube-cookies',
   'instagram-cookies',
   'tiktok-cookies',
@@ -37,7 +34,7 @@ function cookiesPlatform(t: SecretType): CredentialPlatform {
 export function AddSecretModal({ onClose, onSaved }: Props) {
   const { data: wallets } = useSWR(['wallets'], () => listWallets());
 
-  const [secretType, setSecretType] = useState<SecretType>('openai-whisper');
+  const [secretType, setSecretType] = useState<SecretType>('assemblyai');
   const [label, setLabel] = useState('');
   const [apiKeyValue, setApiKeyValue] = useState('');
   const [cookiesB64, setCookiesB64] = useState('');

@@ -1,4 +1,5 @@
 import { api } from './client';
+import { TRANSCRIPTION_SECRET_TYPES } from './secrets';
 import type {
   KeyUsage,
   TestKeyResult,
@@ -6,8 +7,7 @@ import type {
   TranscriptionProvider,
 } from '../types';
 
-// Services auxquels le backend sait confier une vidéo (services/transcription/transcriber.py).
-const CONNECTED: readonly TranscriptionProvider[] = ['assemblyai', 'deepgram', 'openai-whisper'];
+const CONNECTED: readonly TranscriptionProvider[] = TRANSCRIPTION_SECRET_TYPES;
 
 export const isConnected = (provider: TranscriptionProvider) => CONNECTED.includes(provider);
 

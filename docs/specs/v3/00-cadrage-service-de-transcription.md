@@ -209,7 +209,8 @@ existant cesse d'être accessoire et devient central.
 > suivante ne sert que si les précédentes sont complètes. Ces deux services rendent le texte dans leur
 > réponse : interrompue par un redémarrage, une demande est refaite et payée de nouveau. OpenAI arrête
 > `whisper-1` le 26 février 2027.
-> L'ancien conteneur `docker/transcription-worker` reste dans le dépôt, sans être lancé.
+> L'ancien conteneur `docker/transcription-worker` et `docker-compose.pve2.yml` (Whisper sur pve2) sont
+> supprimés le 2026-12-27 : au prix d'une transcription distante, les garder ne se justifie pas.
 
 Ordre de grandeur, pour mémoire : une chaîne de trois cents vidéos d'une heure coûte **~108 $**
 chez OpenAI Whisper, **~78 $** chez Deepgram.

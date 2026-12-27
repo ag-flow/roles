@@ -253,7 +253,7 @@ sudo ./dev-deploy.sh dev                                 # livraison machine de 
 ```
 Types backend : `mypy` est en dépendance dev **sans configuration ni étape CI** — **à confirmer**.
 **Layout** : `backend/` (`src/role_builder/`, `tests/`) · `frontend/` · `migrations/` · `docker/`
-(téléchargeur, worker transcription) · `infra/` (LXC, Docker, Alloy) · `deploy/` · `scripts/`
+(téléchargeur) · `infra/` (LXC, Docker, Alloy) · `deploy/` · `scripts/`
 · `docs/` · `Bugs/`.
 
 ## Vérification avant validation
@@ -268,7 +268,7 @@ Types backend : `mypy` est en dépendance dev **sans configuration ni étape CI*
 
 ## Outillage
 - **Doc à jour d'une bibliothèque** → **Context7**, avant d'écrire du code qui l'utilise (FastAPI,
-  Pydantic v2, asyncpg, httpx, faster-whisper, yt-dlp).
+  Pydantic v2, asyncpg, httpx, yt-dlp).
 - **Contrat réel d'une CLI** → `--help` first, avant tout appel : le binaire installé fait foi.
 - **Navigation sémantique** → `Grep` structuré et l'agent `Explore` ; **pas de Serena ici**.
 - **Méthodes de travail** → skills Superpowers (`writing-plans`, `executing-plans`,

@@ -6,8 +6,7 @@ Helpers Sprint 3 :
   pour les jobs encore pending (utilisé par credit_basculer sur exhausted)
 - list_jobs : monitoring / debug, filtres optionnels status + worker_pool_id
 
-Le worker côté container claim ses jobs via un SELECT FOR UPDATE SKIP LOCKED
-filtré sur son worker_pool_id (cf. docker/transcription-worker/).
+Les jobs sont pris par le backend (cf. `transcription_queue.db_claim_next`).
 """
 
 from __future__ import annotations

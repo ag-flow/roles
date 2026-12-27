@@ -119,9 +119,8 @@ else
     # Cohérence DATABASE_URL avec POSTGRES_PASSWORD
     sed -i "s|^DATABASE_URL=.*|DATABASE_URL=postgresql://rb:${POSTGRES_PASS}@postgres:5432/role_builder|" "${INSTALL_DIR}/.env"
 
-    echo "  -> .env généré avec passwords aléatoires"
-    echo "     POSTGRES_PASSWORD : ${POSTGRES_PASS}"
-    echo "     OPENBAO_DEV_TOKEN : ${OPENBAO_TOKEN}"
+    # Jamais les valeurs : cette sortie finit dans des journaux.
+    echo "  -> .env généré, mots de passe aléatoires compris (à lire dans ${INSTALL_DIR}/.env)"
 fi
 
 # ── 4. Pull images depuis GHCR ───────────────────────────────────────────────

@@ -173,7 +173,7 @@ async def _handle_item_done(
     'queued_transcription'.
 
     En V2 les sources n'ont plus de role_project → plus de routage par user :
-    tout part en `shared_default` (faster-whisper sur pve2). Le routage vers un
+    tout part en `shared_default`, que le backend transcrit. Le routage vers un
     pool user (`user_<id>`) était un mécanisme V1 (role_project → user).
     """
     platform_item_id = event["item_id"]

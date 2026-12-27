@@ -1,8 +1,8 @@
-"""dev-deploy.sh : retrait des clefs obsolètes d'un `.env` existant.
+"""dev-deploy.sh : mise à niveau d'un `.env` existant.
 
 Settings refuse toute clef inconnue : un `.env` d'avant le retrait de MinIO
-empêcherait le backend de démarrer hors compose. La fonction est extraite du
-script pour être éprouvée sans root, sans git et sans Docker.
+empêcherait le backend de démarrer hors compose. Les fonctions sont extraites du
+script pour être éprouvées sans root, sans git et sans Docker.
 """
 
 from __future__ import annotations
@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 import subprocess
 from pathlib import Path
+
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "dev-deploy.sh"
 
@@ -30,12 +32,20 @@ MCP_AUTH_TOKEN=valeur-secrete
 """
 
 
+def _function(name: str) -> str:
+    text = SCRIPT.read_text(encoding="utf-8")
+    match = re.search(rf"^{name}\(\) \{{.*?(?:^| )\}}$", text, re.M | re.S)
+    assert match is not None, f"{name} absente de dev-deploy.sh"
+    return match.group(0)
+
+
 def _drop_obsolete(env_file: Path) -> str:
-    match = re.search(
-        r"^_env_drop_obsolete\(\) \{.*?^\}", SCRIPT.read_text(encoding="utf-8"), re.M | re.S
-    )
-    assert match is not None, "_env_drop_obsolete absente de dev-deploy.sh"
-    script = f"set -euo pipefail\n{match.group(0)}\n_env_drop_obsolete"
+    return _run(env_file, "_env_drop_obsolete")
+
+
+def _run(env_file: Path, name: str, *helpers: str) -> str:
+    functions = "\n".join(_function(f) for f in (*helpers, name))
+    script = f"set -euo pipefail\n{functions}\n{name}"
     done = subprocess.run(
         ["bash", "-c", script],
         env={"ENV_FILE": str(env_file), "PATH": "/usr/bin:/bin"},
@@ -76,3 +86,38 @@ def test_second_run_changes_nothing_and_stays_silent(tmp_path: Path) -> None:
 
     assert _drop_obsolete(env_file) == ""
     assert env_file.read_text(encoding="utf-8") == cleaned
+
+
+@pytest.mark.parametrize(
+    ("before", "expected"),
+    [
+        # Aucun choix écrit : l'ancien défaut fermait la connexion locale, le nouveau l'ouvre.
+        ("POSTGRES_PORT=5432\n", "false"),
+        ("AUTH_LOCAL_ENABLED=\n", "false"),
+        ("LOCAL_ADMIN_ENABLED=true\n", "true"),
+        ("LOCAL_ADMIN_ENABLED=false\n", "false"),
+        ("AUTH_LOCAL_ENABLED=true\nLOCAL_ADMIN_ENABLED=false\n", "true"),
+        ("AUTH_LOCAL_ENABLED=false\n", "false"),
+    ],
+)
+def test_update_never_opens_local_sign_up_by_itself(
+    tmp_path: Path, before: str, expected: str
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(before, encoding="utf-8")
+
+    output = _run(env_file, "_env_keep_local_auth_choice", "_env_get", "_env_set")
+
+    lines = env_file.read_text(encoding="utf-8").splitlines()
+    assert [x for x in lines if x.startswith("AUTH_LOCAL_ENABLED=")] == [
+        f"AUTH_LOCAL_ENABLED={expected}"
+    ]
+    # Fermée d'office, elle doit dire comment se rouvrir.
+    closed_by_us = expected == "false" and "=false" not in before
+    assert ("AUTH_LOCAL_ENABLED=true" in output) is closed_by_us
+
+
+def test_new_env_file_lets_the_first_account_be_created() -> None:
+    example = (SCRIPT.parent / ".env.example").read_text(encoding="utf-8")
+
+    assert "AUTH_LOCAL_ENABLED=true" in example.splitlines()

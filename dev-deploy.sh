@@ -194,11 +194,21 @@ if _env_needs_generation EMAIL_HASH_KEY; then
     echo "==> EMAIL_HASH_KEY générée"
 fi
 
-# Ancien nom du réglage : son choix est repris, sinon une instance limitée à
-# Keycloak se rouvrirait à la connexion locale en se mettant à jour.
-if [ -z "$(_env_get AUTH_LOCAL_ENABLED)" ] && [ -n "$(_env_get LOCAL_ADMIN_ENABLED)" ]; then
-    _env_set AUTH_LOCAL_ENABLED "$(_env_get LOCAL_ADMIN_ENABLED)"
-fi
+# Une instance limitée à Keycloak ne doit pas s'ouvrir à l'inscription locale en se
+# mettant à jour. L'ancien nom du réglage est repris ; sans aucun des deux, l'ancien
+# défaut (fermé) est gardé, à l'inverse du nouveau. Un `.env` neuf n'est pas concerné :
+# `.env.example` porte déjà le choix.
+_env_keep_local_auth_choice() {
+    [ -n "$(_env_get AUTH_LOCAL_ENABLED)" ] && return 0
+    local former
+    former="$(_env_get LOCAL_ADMIN_ENABLED)"
+    _env_set AUTH_LOCAL_ENABLED "${former:-false}"
+    if [ -z "$former" ]; then
+        echo "NOTE : connexion et inscription locales laissées fermées, faute de choix dans ${ENV_FILE}."
+        echo "       Pour les ouvrir : AUTH_LOCAL_ENABLED=true dans ${ENV_FILE}, puis relancer."
+    fi
+}
+_env_keep_local_auth_choice
 
 if _env_needs_generation NEXTAUTH_SECRET; then
     _env_set NEXTAUTH_SECRET "$(openssl rand -hex 32)"

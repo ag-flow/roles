@@ -38,11 +38,12 @@ export const SECRET_TYPE_LABELS: Record<SecretType, string> = {
   'tiktok-cookies': 'Cookies TikTok',
 };
 
+// Services auxquels le backend sait confier une vidéo (services/transcription/transcriber.py) :
+// une clé d'un autre service serait enregistrée comme active et ne servirait jamais.
 export const TRANSCRIPTION_SECRET_TYPES: TranscriptionSecretType[] = [
-  'openai-whisper',
-  'deepgram',
   'assemblyai',
-  'speechmatics',
+  'deepgram',
+  'openai-whisper',
 ];
 
 // Deepgram et AssemblyAI ne documentent pas l'adresse directe de leur page de clés :
