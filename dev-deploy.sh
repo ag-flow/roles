@@ -196,14 +196,18 @@ fi
 
 # Une instance limitée à Keycloak ne doit pas s'ouvrir à l'inscription locale en se
 # mettant à jour. L'ancien nom du réglage est repris ; sans aucun des deux, l'ancien
-# défaut (fermé) est gardé, à l'inverse du nouveau. Un `.env` neuf n'est pas concerné :
-# `.env.example` porte déjà le choix.
+# défaut (fermé) est gardé, à l'inverse du nouveau. Sauf sans Keycloak : plus personne
+# ne pourrait se connecter. Un `.env` neuf porte déjà le choix de `.env.example`.
 _env_keep_local_auth_choice() {
     [ -n "$(_env_get AUTH_LOCAL_ENABLED)" ] && return 0
     local former
     former="$(_env_get LOCAL_ADMIN_ENABLED)"
-    _env_set AUTH_LOCAL_ENABLED "${former:-false}"
-    if [ -z "$former" ]; then
+    if [ -n "$former" ]; then
+        _env_set AUTH_LOCAL_ENABLED "$former"
+    elif [ -z "$(_env_get KEYCLOAK_ISSUER_URL)" ]; then
+        _env_set AUTH_LOCAL_ENABLED true
+    else
+        _env_set AUTH_LOCAL_ENABLED false
         echo "NOTE : connexion et inscription locales laissées fermées, faute de choix dans ${ENV_FILE}."
         echo "       Pour les ouvrir : AUTH_LOCAL_ENABLED=true dans ${ENV_FILE}, puis relancer."
     fi

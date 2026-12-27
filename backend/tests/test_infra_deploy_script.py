@@ -21,7 +21,7 @@ def test_generated_secrets_are_written_but_never_displayed(tmp_path: Path) -> No
     )
 
     done = subprocess.run(
-        ["bash", "-c", f"set -eu\n{step.group(0)}"],
+        ["bash", "-c", f"set -euo pipefail\n{step.group(0)}"],
         env={
             "INSTALL_DIR": str(tmp_path),
             "GHCR_OWNER": "x",

@@ -71,8 +71,8 @@ echo "  REPO_BRANCH : ${REPO_BRANCH}"
 echo "  INSTALL_DIR : ${INSTALL_DIR}"
 echo ""
 
-# Installer git + curl si absents (LXC minimaux)
-for tool in git curl; do
+# Installer git, curl et openssl si absents (LXC minimaux)
+for tool in git curl openssl; do
     if ! command -v "${tool}" &>/dev/null; then
         echo "[deps] Installation ${tool}..."
         apt-get update -qq
@@ -103,13 +103,12 @@ echo "[3/9] Génération .env..."
 if [ -f "${INSTALL_DIR}/.env" ]; then
     echo "  -> .env existe déjà — non écrasé"
 else
+    # Avant de créer le .env : un échec ici en laisserait un avec le mot de passe
+    # d'exemple, que le passage suivant garderait.
+    POSTGRES_PASS=$(openssl rand -hex 16)
+    OPENBAO_TOKEN=$(openssl rand -hex 16)
+
     cp "${INSTALL_DIR}/.env.example" "${INSTALL_DIR}/.env"
-
-    # Helper : génère un secret aléatoire URL-safe de 32 char
-    rand() { tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 32; }
-
-    POSTGRES_PASS=$(rand)
-    OPENBAO_TOKEN=$(rand)
 
     sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${POSTGRES_PASS}|" "${INSTALL_DIR}/.env"
     sed -i "s|^OPENBAO_DEV_TOKEN=.*|OPENBAO_DEV_TOKEN=${OPENBAO_TOKEN}|" "${INSTALL_DIR}/.env"

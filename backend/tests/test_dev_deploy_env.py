@@ -92,8 +92,11 @@ def test_second_run_changes_nothing_and_stays_silent(tmp_path: Path) -> None:
     ("before", "expected"),
     [
         # Aucun choix écrit : l'ancien défaut fermait la connexion locale, le nouveau l'ouvre.
-        ("POSTGRES_PORT=5432\n", "false"),
-        ("AUTH_LOCAL_ENABLED=\n", "false"),
+        ("KEYCLOAK_ISSUER_URL=https://sso/realms/x\n", "false"),
+        ("KEYCLOAK_ISSUER_URL=https://sso/realms/x\nAUTH_LOCAL_ENABLED=\n", "false"),
+        # Sans Keycloak, la fermer ne laisserait aucune façon de se connecter.
+        ("POSTGRES_PORT=5432\n", "true"),
+        ("KEYCLOAK_ISSUER_URL=\n", "true"),
         ("LOCAL_ADMIN_ENABLED=true\n", "true"),
         ("LOCAL_ADMIN_ENABLED=false\n", "false"),
         ("AUTH_LOCAL_ENABLED=true\nLOCAL_ADMIN_ENABLED=false\n", "true"),
