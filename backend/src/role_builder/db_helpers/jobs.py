@@ -12,6 +12,22 @@ from role_builder.db_helpers.job_resume import UNSETTLED_DUPLICATE
 from role_builder.db_helpers.scraping_jobs import MAX_WAITING_AUDIOS, WAITING_CHAINS
 from role_builder.db_helpers.source_items import VIDEO_ORDER
 
+# Vidéos du travail `r`, comptées par état. Partagé avec les rappels de fin de travail : comptés
+# à part, le client serait prévenu quand l'écran dit encore « en cours ».
+VIDEO_COUNTS = f"""
+        SELECT count(*) AS total,
+               count(*) FILTER (WHERE i.selected) AS selected,
+               count(*) FILTER (WHERE i.status IN
+                   ('audio_ready', 'queued_transcription', 'transcribing')) AS audio_ready,
+               count(*) FILTER (WHERE i.status = 'transcribed') AS transcribed,
+               count(*) FILTER (WHERE i.status = 'failed') AS failed,
+               count(*) FILTER (WHERE i.status = 'duplicate') AS duplicates,
+               count(*) FILTER (WHERE {UNSETTLED_DUPLICATE}) AS unsettled,
+               CASE WHEN count(*) = 1 THEN min(i.title) END AS only_title,
+               CASE WHEN count(*) = 1 THEN min(i.error) END AS only_error
+        FROM source_items i WHERE i.source_id = r.source_id
+"""
+
 # `next_download_at` reprend les règles de `claim_next_pending_job` : la N-ième prise
 # la plus récente libère la suivante une période plus tard.
 _SELECT_JOBS = f"""
@@ -47,21 +63,14 @@ _SELECT_JOBS = f"""
                     -- Le premier compte libre prend la vidéo.
                     (SELECT min(a.free_at) FROM accounts a
                       WHERE a.user_id = r.user_id AND a.platform = s.platform))
-           END AS next_download_at
+           END AS next_download_at,
+           c.status AS callback_status, c.attempts AS callback_attempts,
+           c.next_attempt_at AS callback_next_attempt_at, c.last_error AS callback_last_error
     FROM acquisition_requests r
     JOIN sources s ON s.id = r.source_id
+    LEFT JOIN job_callbacks c ON c.job_id = r.id
     CROSS JOIN LATERAL (
-        SELECT count(*) AS total,
-               count(*) FILTER (WHERE i.selected) AS selected,
-               count(*) FILTER (WHERE i.status IN
-                   ('audio_ready', 'queued_transcription', 'transcribing')) AS audio_ready,
-               count(*) FILTER (WHERE i.status = 'transcribed') AS transcribed,
-               count(*) FILTER (WHERE i.status = 'failed') AS failed,
-               count(*) FILTER (WHERE i.status = 'duplicate') AS duplicates,
-               count(*) FILTER (WHERE {UNSETTLED_DUPLICATE}) AS unsettled,
-               CASE WHEN count(*) = 1 THEN min(i.title) END AS only_title,
-               CASE WHEN count(*) = 1 THEN min(i.error) END AS only_error
-        FROM source_items i WHERE i.source_id = r.source_id
+        {VIDEO_COUNTS}
     ) v
     WHERE r.user_id = $1
 """

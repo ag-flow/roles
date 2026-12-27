@@ -57,7 +57,7 @@ jamais empêcherait le maître de terminer, et l'appelant interrogerait indéfin
 ### 4. Rappel optionnel en fin de travail, sans contenu
 
 > **Révisé le 2026-12-27 (décision de l'architecte).** Remplace le choix du déclencheur (« à chaque
-> vidéo », « à la fin » ou « les deux »). Pas encore développé.
+> vidéo », « à la fin » ou « les deux »). Mode d'emploi : `docs/operations/api-rest.md`.
 
 La demande peut porter une **URL de rappel**, en MCP comme en REST. `roles` l'appelle **une fois le
 travail entier terminé**, réussi ou non : une chaîne donne un seul rappel, pas un par vidéo.
@@ -118,7 +118,7 @@ des clés d'API personnelles. Deux points ouverts sont tranchés pour REST : la 
 forme** (une liste de vidéos, d'un seul élément pour un lien de vidéo), et l'appelant est une
 **personne**. Livré le même jour pour le MCP, avec les mêmes clés : `roles__submit_job` et
 `roles__get_result` remplacent les huit outils V2, et le jeton partagé disparaît. Écart avec la décision 2 : la liste porte aussi
-l'avancement de chaque vidéo, pour l'écran de suivi. Le webhook n'est pas fait.
+l'avancement de chaque vidéo, pour l'écran de suivi. Le rappel de fin de travail est venu le 2026-12-27.
 
 ### 9. docflow sort du flux de livraison
 

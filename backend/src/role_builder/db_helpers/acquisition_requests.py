@@ -13,6 +13,8 @@ from uuid import UUID
 
 import asyncpg
 
+from role_builder.db import db_connection
+
 _INSERT_SQL = """
     INSERT INTO acquisition_requests
         (request_key, tenant_id, submitted_by, kind, source_id, mode,
@@ -34,10 +36,10 @@ async def insert_request(
     note: str | None,
     status: str,
     user_id: UUID | None = None,
-    pool: asyncpg.Pool,
+    pool: asyncpg.Pool | asyncpg.Connection,
 ) -> UUID:
     """Insert une acquisition_request et retourne son id."""
-    async with pool.acquire() as conn:
+    async with db_connection(pool) as conn:
         new_id = await conn.fetchval(
             _INSERT_SQL,
             request_key,

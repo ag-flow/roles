@@ -12,11 +12,13 @@ from uuid import uuid4
 import asyncpg
 import httpx
 import pytest
+from cryptography.fernet import Fernet
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from starlette.applications import Starlette
 from starlette.routing import Mount
 
+from role_builder.config import settings
 from role_builder.mcp_server.auth_middleware import MCPAuthMiddleware
 from role_builder.mcp_server.server import build_mcp
 from tests.test_jobs import CHANNEL, VIDEO, _discover, _set, client  # noqa: F401
@@ -71,7 +73,7 @@ async def test_only_these_tools_are_offered(client: httpx.AsyncClient, pool: asy
         "roles__list_videos",
         "roles__get_results",
     }
-    assert set(tools["roles__submit_job"].inputSchema["properties"]) == {"url"}
+    assert set(tools["roles__submit_job"].inputSchema["properties"]) == {"url", "callback"}
     assert set(tools["roles__get_result"].inputSchema["properties"]) == {"id", "offset"}
 
 
@@ -89,6 +91,30 @@ async def test_link_is_submitted_followed_then_read(
     assert followed["counts"]["total"] == 1
     assert followed["next_offset"] is None
     assert video["status"] == "in_progress"
+
+
+async def test_link_is_submitted_with_a_callback(
+    client: httpx.AsyncClient, pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "secret_encryption_key", Fernet.generate_key().decode())
+    target = {
+        "url": "https://client.example/fini/{id}",
+        "headers": {"Authorization": "Bearer jeton-du-client"},
+        "hmac_secret": "secret-du-client",
+    }
+    async with _session(client) as session:
+        job = await _call(session, "roles__submit_job", url=VIDEO, callback=target)
+        followed = await _call(session, "roles__get_result", id=job["id"])
+        bad = {**target, "url": "ftp://client.example"}
+        assert "callback" in await _refusal(session, "roles__submit_job", url=VIDEO, callback=bad)
+
+    assert followed["callback"] == {
+        "status": "waiting",
+        "attempts": 0,
+        "next_attempt_at": None,
+        "last_error": None,
+    }
+    assert await pool.fetchval("SELECT count(*) FROM acquisition_requests") == 1
 
 
 async def test_big_channel_is_listed_by_pages(

@@ -18,6 +18,10 @@ def configure_logging(level: str = "INFO") -> None:
         level=log_level,
     )
 
+    # httpx écrit chaque adresse appelée, et celle d'un rappel peut porter un jeton.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,

@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 
+from role_builder.schemas.callbacks import CallbackRequest, JobCallback
 from role_builder.schemas.rate_limit import SetRateLimit
 from role_builder.schemas.text import require_printable
 
@@ -38,6 +39,7 @@ class SubmitJobRequest(BaseModel):
         AfterValidator(require_printable),
         AfterValidator(_web_address),
     ]
+    callback: CallbackRequest | None = None
 
 
 class SetPaceRequest(SetRateLimit):
@@ -80,6 +82,8 @@ class Job(BaseModel):
     # Vrai tant qu'une chaîne plus ancienne de la même plateforme n'est pas téléchargée.
     waiting_for_previous: bool = False
     created_at: datetime
+    # None : le client n'a pas demandé à être rappelé.
+    callback: JobCallback | None = None
 
 
 class OriginalVideo(BaseModel):

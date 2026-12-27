@@ -7,6 +7,8 @@ from uuid import UUID
 
 import asyncpg
 
+from role_builder.db import db_connection
+
 
 async def insert_source(
     *,
@@ -16,7 +18,7 @@ async def insert_source(
     url: str,
     credentials_id: UUID | None = None,
     creator: str | None = None,
-    pool: asyncpg.Pool,
+    pool: asyncpg.Pool | asyncpg.Connection,
 ) -> UUID:
     """Insert a new row into `sources`. Status defaults to 'pending_discovery'.
 
@@ -29,7 +31,7 @@ async def insert_source(
         VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id
     """
-    async with pool.acquire() as conn:
+    async with db_connection(pool) as conn:
         new_id = await conn.fetchval(
             query, tenant_id, platform, source_type, url, credentials_id, creator
         )

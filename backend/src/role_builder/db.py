@@ -2,9 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 import asyncpg
 
 from role_builder.config import settings
+
+
+@asynccontextmanager
+async def db_connection(source: asyncpg.Pool | asyncpg.Connection) -> AsyncIterator[asyncpg.Connection]:
+    """Connexion prise dans le pool, ou celle reçue pour écrire dans la transaction de l'appelant."""
+    if isinstance(source, asyncpg.Connection):
+        yield source
+        return
+    async with source.acquire() as conn:
+        yield conn
 
 
 class DBPool:

@@ -59,6 +59,41 @@ Plusieurs comptes d'un même réseau servent à tour de rôle, celui qui a servi
 d'abord. Après 3 échecs de suite, un compte est mis de côté une heure ; relancer un travail le réessaie
 aussitôt. Si aucun compte n'est libre, la vidéo attend.
 
+## Être rappelé à la fin d'un travail
+
+Pour ne pas interroger `GET /api/jobs/{id}` en boucle, donner une adresse à l'envoi, en REST ou en MCP :
+
+```bash
+curl -X POST https://<site>/api/jobs \
+  -H "Authorization: Bearer $ROLES_API_KEY" -H "Content-Type: application/json" \
+  -d '{"url": "https://www.youtube.com/@chaine",
+       "callback": {"url": "https://mon-service/fini/{id}",
+                    "headers": {"Authorization": "Bearer …"},
+                    "hmac_secret": "…"}}'
+```
+
+- Seule `callback.url` est obligatoire. `{id}` y est remplacé par l'id du travail.
+- L'adresse reçoit un `POST` **vide**, une seule fois pour tout le travail, réussi ou non. Une pause n'est
+  pas une fin.
+- Répondre **200**, et rien d'autre : un 204 ou une redirection compte comme un échec. L'appel est alors
+  refait après 1 minute, puis 2, 4… jusqu'à 256 minutes. Au bout de 10 appels (8 h 31), il est abandonné.
+- Le même appel peut arriver deux fois : le traiter sans effet la seconde fois.
+- `callback` dans la réponse du travail dit où en est le rappel : `waiting`, `pending`, `sent`, `abandoned`.
+- L'adresse, les headers et le secret sont chiffrés, jamais réaffichés, et effacés une fois le rappel reçu
+  ou abandonné. Relancer ensuite le travail ne provoque donc pas de nouveau rappel.
+- Toute adresse http(s) est acceptée, réseau privé compris : vous êtes responsable de celle que vous donnez.
+- En MCP, headers et secret passent dans la conversation de l'agent : préférer un jeton réservé à cet usage.
+
+Avec `hmac_secret`, vérifier la signature, puis refuser un appel trop ancien :
+
+```python
+signed = f"{headers['X-Roles-Timestamp']}.{url_appelee}".encode()
+attendu = "sha256=" + hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+ok = hmac.compare_digest(attendu, headers["X-Roles-Signature"])
+```
+
+`url_appelee` est l'adresse donnée à l'envoi, `{id}` remplacé, et non celle vue derrière un proxy.
+
 ## Ordre des téléchargements
 
 Une chaîne part de sa vidéo la plus récente vers la plus ancienne (les Shorts YouTube, sans date, en

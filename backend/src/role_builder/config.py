@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     result_retention_days: int = Field(default=30, ge=1)
 
     disable_transcriber: bool = False
+    disable_callbacks: bool = False
 
     # CORS — origines autorisées (liste séparée par des virgules). Défaut « * »
     # pour le dev ; à restreindre en prod. `allow_credentials` reste désactivé

@@ -13,6 +13,7 @@ from pydantic import Field
 
 from role_builder.auth.dependencies import CurrentUser
 from role_builder.db import db_pool
+from role_builder.schemas.callbacks import CallbackRequest
 from role_builder.schemas.jobs import SubmitJobRequest
 from role_builder.services import jobs
 from role_builder.services.acquisition import result
@@ -36,6 +37,10 @@ def caller_of(ctx: MCPContext) -> CurrentUser:
 async def submit_job(
     url: Annotated[str, Field(description="Adresse https d'une vidéo, d'une chaîne ou d'un fichier vidéo")],
     ctx: MCPContext,
+    callback: Annotated[
+        CallbackRequest | None,
+        Field(description="Être prévenu de la fin du travail par un appel HTTP ; facultatif"),
+    ] = None,
 ) -> dict[str, Any]:
     """Envoie une vidéo, une chaîne ou un compte à transcrire (YouTube, Instagram, TikTok).
 
@@ -44,6 +49,9 @@ async def submit_job(
     Rend aussitôt le travail, sans attendre la transcription. Son `id` se suit avec
     roles__get_result. Une chaîne est prise en entier, une vidéo toutes les 5 minutes, et
     chaque transcription est payée par la clé de la personne.
+
+    `callback` : adresse appelée en POST, sans contenu, une fois le travail entier terminé, réussi
+    ou non. `{id}` y devient l'id du travail. Sans réponse 200, l'appel est refait pendant 8 h 31.
     """
     caller = caller_of(ctx)
     try:
@@ -53,6 +61,7 @@ async def submit_job(
             username=caller.username,
             tenant_id=caller.tenant_id,
             now=datetime.now(UTC),
+            callback=callback,
             pool=db_pool.pool,
         )
     except AcquisitionError as exc:

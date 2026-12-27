@@ -43,6 +43,7 @@ async def submit(request: SubmitJobRequest, user: Caller) -> Job:
             username=user.username,
             tenant_id=user.tenant_id,
             now=datetime.now(UTC),
+            callback=request.callback,
             pool=db_pool.pool,
         )
     except AcquisitionError as exc:

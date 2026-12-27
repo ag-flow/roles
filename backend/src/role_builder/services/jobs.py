@@ -13,7 +13,6 @@ import asyncpg
 import structlog
 
 from role_builder.config import settings
-from role_builder.db_helpers import acquisition_requests as ar
 from role_builder.db_helpers import credentials
 from role_builder.db_helpers.job_purge import JobBusyError, db_purge_job
 from role_builder.db_helpers.job_resume import db_list_paused_audios, db_resume_job
@@ -24,6 +23,7 @@ from role_builder.db_helpers.jobs import (
     db_retry_job,
     db_set_pace,
 )
+from role_builder.schemas.callbacks import CallbackRequest, JobCallback
 from role_builder.schemas.jobs import (
     Job,
     JobCounts,
@@ -39,6 +39,7 @@ from role_builder.services.acquisition.errors import AcquisitionError
 from role_builder.services.acquisition.result import ABANDONED, CANCELLED
 from role_builder.services.acquisition.status_shape import derive_display_status
 from role_builder.services.acquisition.submission import submit_acquisition
+from role_builder.services.callbacks.target import seal
 from role_builder.services.download_request import audio_prefix
 from role_builder.services.transcription.transcriber import USD_PER_HOUR
 
@@ -59,6 +60,7 @@ async def submit_job(
     username: str,
     tenant_id: UUID,
     now: datetime,
+    callback: CallbackRequest | None = None,
     pool: asyncpg.Pool,
 ) -> Job:
     """Enregistre le lien et rend le travail, sans attendre son traitement."""
@@ -69,12 +71,10 @@ async def submit_job(
         tenant_id=tenant_id,
         mode="auto",
         today=now.date(),
+        callback_target=seal(callback) if callback else None,
         pool=pool,
     )
-    request = await ar.get_by_key(submitted["request_key"], pool=pool)
-    if request is None:
-        raise RuntimeError(f"request {submitted['request_key']!r} vanished after insert")
-    return _job(await _require_job(request["id"], user_id=user_id, pool=pool))
+    return _job(await _require_job(submitted["id"], user_id=user_id, pool=pool))
 
 
 async def retry_job(
@@ -202,14 +202,35 @@ def _job(row: dict[str, Any]) -> Job:
         next_download_at=row["next_download_at"],
         waiting_for_previous=row["waiting_for_previous"],
         created_at=row["created_at"],
+        callback=_callback(row),
     )
 
 
-def _status(row: dict[str, Any]) -> tuple[JobStatus, str | None]:
+def _callback(row: dict[str, Any]) -> JobCallback | None:
+    if row["callback_status"] is None:
+        return None
+    return JobCallback(
+        status=row["callback_status"],
+        attempts=row["callback_attempts"],
+        next_attempt_at=row["callback_next_attempt_at"],
+        last_error=row["callback_last_error"],
+    )
+
+
+def is_over(row: dict[str, Any]) -> bool:
+    """Vrai si le travail est allé au bout, réussi ou non ; une pause n'est pas une fin."""
+    return _shown(row) in ("completed", "partially_failed", "failed")
+
+
+def _shown(row: dict[str, Any]) -> str:
     counts = {"transcribed": row["transcribed"], "failed": row["failed"]}
     # Un doublon attend le texte de son original : dit fini avant, le travail se rouvrirait.
     counts["duplicates"] = row["duplicates"] - row["unsettled"]
-    shown = derive_display_status(row["status"], counts, selected_total=row["selected"])
+    return derive_display_status(row["status"], counts, selected_total=row["selected"])
+
+
+def _status(row: dict[str, Any]) -> tuple[JobStatus, str | None]:
+    shown = _shown(row)
     if shown == "cancelled":
         return "failed", CANCELLED
     if shown == "failed":

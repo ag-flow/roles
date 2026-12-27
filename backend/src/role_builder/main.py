@@ -41,6 +41,7 @@ from role_builder.routes import (
 from role_builder.routes import (
     version as version_route,
 )
+from role_builder.services.callbacks.notifier import CallbackNotifier
 from role_builder.services.result_retention import ensure_partitions
 from role_builder.services.retention_settings import apply_saved_retention
 from role_builder.services.scheduler import RoleBuilderScheduler
@@ -152,6 +153,11 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
         app.state.transcriber = transcriber
         transcriber_task = asyncio.create_task(transcriber.run_loop(stop), name="transcriber")
 
+    callbacks_task: asyncio.Task[None] | None = None
+    if not settings.disable_callbacks:
+        notifier = CallbackNotifier(pool=db_pool.pool)
+        callbacks_task = asyncio.create_task(notifier.run_loop(stop), name="callbacks")
+
     scheduler: RoleBuilderScheduler | None = None
     if not settings.disable_scheduler:
         scheduler = RoleBuilderScheduler(pool=db_pool.pool)
@@ -171,6 +177,11 @@ async def _lifespan_body(app: FastAPI) -> AsyncIterator[None]:
                 await transcriber_task
             except Exception:  # noqa: BLE001 — shutdown best-effort
                 log.exception("transcriber.shutdown_error")
+        if callbacks_task is not None:
+            try:
+                await callbacks_task
+            except Exception:  # noqa: BLE001 — shutdown best-effort
+                log.exception("callbacks.shutdown_error")
         if orchestrator_task is not None:
             try:
                 await orchestrator_task
