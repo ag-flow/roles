@@ -1,10 +1,12 @@
-// Action Komodo `deploy-uat` : prépare la stack uat de n'importe quel projet.
+// Action Komodo `deploy-uat` : livre la stack uat de n'importe quel projet.
 //
 // S'installe UNE fois dans Komodo (Actions > New), puis sert à tous les projets.
 // Arguments : { repo: "org/projet", ref: "main", path: "deploy/komodo/x.toml",
 //               server: "<serveur Komodo>",
 //               values: { VARIABLE_FOURNIE: "..." } }
-// Crée les variables manquantes, puis crée ou met à jour la stack. Ne déploie pas.
+// Crée les variables manquantes, crée ou met à jour la stack, la déploie, puis
+// publie son adresse dans Cloudflare Manager si le fichier a une section `public`.
+// Exige alors la variable Komodo CLOUDFLARE_MANAGER_KEY (droits Lire et Ajouter).
 // La stack s'appelle <projet>-uat, d'après le nom du dépôt.
 // `ref` : branche ou commit où lire `path`. GitHub peut servir une branche avec
 // quelques minutes de retard, un commit jamais.
@@ -155,3 +157,94 @@ if (existing) {
   await komodo.write("CreateStack", { name: stackName, config: full });
 }
 console.log(`stack ${stackName} : ${existing ? "mise à jour" : "créée"} ${description}`.trim());
+
+const TUNNEL_API = "http://192.168.10.151:8000/ingress";
+
+async function callTunnel(path, options = {}) {
+  const key = known.get("CLOUDFLARE_MANAGER_KEY");
+  if (!key) throw new Error("variable CLOUDFLARE_MANAGER_KEY absente ou vide dans Komodo");
+  const answer = await fetch(`${TUNNEL_API}${path}`, {
+    ...options,
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    signal: AbortSignal.timeout(180_000),
+  });
+  if (answer.status === 404) return null;
+  const body = await answer.json();
+  if (!answer.ok) throw new Error(`Cloudflare Manager : HTTP ${answer.status}, ${body.detail}`);
+  return body;
+}
+
+// `public` désigne deux clés de l'environnement : l'adresse et le port publiés
+// restent ainsi ceux que le service utilise vraiment.
+function publicValue(field) {
+  const key = stacks[0].public[field];
+  const line = environment.split("\n").find((l) => l.split("=")[0].trim() === key);
+  if (!key || !line) throw new Error(`public.${field} : clé absente de l'environnement`);
+  const value = line.slice(line.indexOf("=") + 1).trim();
+  return value.startsWith(OPENING) ? known.get(value.slice(2, -2)) : value;
+}
+
+async function planRoute() {
+  const publicUrl = publicValue("url");
+  if (!/^https:\/\/[\w.-]+$/.test(publicUrl)) {
+    throw new Error(`public.url : https://<nom> attendu, sans chemin, reçu ${publicUrl}`);
+  }
+  const hostname = new URL(publicUrl).hostname;
+  const port = publicValue("port");
+  if (!/^\d+$/.test(port)) throw new Error("public.port : numéro de port attendu");
+  const { info } = (await komodo.read("ListServers", {})).find((s) => s.name === full.server) ?? {};
+  // L'adresse externe d'abord : l'autre peut n'avoir de sens que pour Komodo.
+  const address = info?.external_address || info?.address || "";
+  const host = address.replace(/^\w+:\/\//, "").split(/[:\/]/)[0];
+  // La cible est jointe depuis la machine du tunnel, où localhost est elle-même.
+  if (!/^[\w.-]+$/.test(host) || /^(localhost|127\.)/.test(host)) {
+    throw new Error(`serveur ${full.server} : remplir External Address dans Komodo`);
+  }
+  const service = `http://${host}:${port}`;
+  const rule = await callTunnel(`/${hostname}`);
+  // Jamais remplacée : cette adresse sert peut-être un autre service.
+  if (rule && (rule.service !== service || rule.path)) {
+    throw new Error(`${hostname} mène déjà à ${rule.service}${rule.path ?? ""}, pas à ${service}`);
+  }
+  return { hostname, service, exists: rule !== null };
+}
+
+async function addRoute(hostname, service) {
+  try {
+    await callTunnel("", { method: "POST", body: JSON.stringify({ hostname, service }) });
+  } catch (error) {
+    if (error.name !== "TimeoutError") throw error;
+    // La réponse n'arrive qu'après le redémarrage du tunnel, parfois long : la
+    // route enregistrée fait foi, pas le délai.
+    const rule = await callTunnel(`/${hostname}`);
+    if (rule?.service !== service) throw new Error(`${hostname} : route non enregistrée, délai dépassé`);
+  }
+}
+
+async function waitFor(service) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    try {
+      const answer = await fetch(service, { redirect: "manual", signal: AbortSignal.timeout(5_000) });
+      if (answer.status < 500) return;
+    } catch {
+      // Attendu : le conteneur démarre encore.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+  }
+  throw new Error(`${service} ne répond pas : voir les journaux de ${stackName}`);
+}
+
+// Avant le déploiement : une adresse déjà prise ne laisse rien démarrer.
+const route = stacks[0].public ? await planRoute() : null;
+
+const deployment = await komodo.execute_and_poll("DeployStack", { stack: stackName });
+if (!deployment.success) throw new Error(`déploiement de ${stackName} en échec : voir Updates`);
+console.log(`stack ${stackName} : déployée`);
+
+if (route) {
+  const { hostname, service, exists } = route;
+  await waitFor(service);
+  // Chaque ajout redémarre le tunnel et coupe tous les sites quelques secondes.
+  if (!exists) await addRoute(hostname, service);
+  console.log(`https://${hostname} : ${exists ? "déjà en place" : "ajoutée"}, vers ${service}`);
+}

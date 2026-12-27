@@ -12,8 +12,8 @@
 // quelques minutes de retard, un commit jamais.
 // `komodo`, `ARGS` et `TOML` sont fournis par Komodo.
 //
-// La partie commune est recopiée dans deploy-uat.ts : Komodo ne sait pas partager
-// du code entre deux Actions. Un test vérifie qu'elles restent identiques.
+// deploy-dev.ts et deploy-uat.ts ne diffèrent que par cet en-tête : Komodo ne
+// sait pas partager du code entre deux Actions. Un test le vérifie.
 
 const ENVIRONMENT = "dev";
 // --- partie commune ---
@@ -158,7 +158,6 @@ if (existing) {
 }
 console.log(`stack ${stackName} : ${existing ? "mise à jour" : "créée"} ${description}`.trim());
 
-// --- propre à dev ---
 const TUNNEL_API = "http://192.168.10.151:8000/ingress";
 
 async function callTunnel(path, options = {}) {

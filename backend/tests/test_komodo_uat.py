@@ -25,8 +25,19 @@ ARGS_UAT = {
 def test_both_actions_share_the_same_code() -> None:
     marker = "// --- partie commune ---"
 
-    common = ACTION.split(marker)[1].split("// --- propre à dev ---")[0]
-    assert common.strip() == ACTION_UAT.split(marker)[1].strip()
+    assert ACTION.split(marker)[1] == ACTION_UAT.split(marker)[1]
+
+
+def test_uat_is_deployed_then_published_at_its_own_address() -> None:
+    result = _run(args=ARGS_UAT, toml=STACK_UAT, action=ACTION_UAT)
+
+    assert result["error"] is None
+    assert [event[0] for event in result["events"]] == ["DeployStack", "probe", "route"]
+    assert result["events"][0][1] == {"stack": "roles-uat"}
+    assert result["events"][-1][2] == {
+        "hostname": "uat.example.org",
+        "service": "http://192.0.2.1:3420",
+    }
 
 
 def test_uat_creates_its_own_stack_and_variables() -> None:

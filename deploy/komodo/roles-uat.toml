@@ -38,3 +38,9 @@ AUTH_LOCAL_ENABLED = true
 EMAIL_HASH_KEY = [[ROLES_UAT_EMAIL_HASH_KEY:HEX-32]]
 LOCAL_ADMIN_SECRET = [[ROLES_UAT_LOCAL_ADMIN_SECRET:HEX-32]]
 """
+
+# Adresse publique : l'Action ajoute la route url -> port dans Cloudflare Manager.
+# Sans cette section, le service reste sur le réseau local.
+[stack.public]
+url = "NEXTAUTH_URL"
+port = "FRONTEND_PORT"
