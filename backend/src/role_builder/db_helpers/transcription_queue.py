@@ -175,45 +175,28 @@ async def db_close_hopeless(*, max_wait_days: int, pool: asyncpg.Pool) -> int:
     return len(rows)
 
 
-async def db_record_launch(
-    job_id: UUID, provider_job_id: str | None, *, pool: asyncpg.Pool
-) -> None:
-    """Compte dans le rythme la demande acceptée par le service.
-
-    `provider_job_id` permet de la relire après une interruption. None : le service a
-    déjà tout transcrit, et c'est le début de la demande qui compte, non sa fin.
-    """
-    await pool.execute(
-        """
-        WITH job AS (
-            UPDATE transcription_jobs SET provider_job_id = $2, updated_at = now()
-            WHERE id = $1 RETURNING transcription_key_id, claimed_at
-        )
-        INSERT INTO transcription_launches (transcription_key_id, user_id, launched_at)
-        SELECT uk.id, uk.user_id, CASE WHEN $2::text IS NULL THEN job.claimed_at ELSE now() END
-        FROM job
-        JOIN user_transcription_keys uk ON uk.id = job.transcription_key_id
-        """,
-        job_id,
-        provider_job_id,
-    )
-
-
-async def db_forget_provider_job(job_id: UUID, *, pool: asyncpg.Pool) -> None:
-    """Oublie une demande qui n'aboutira pas : il faudra en refaire une."""
-    await pool.execute(
-        "UPDATE transcription_jobs SET provider_job_id = NULL, updated_at = now() WHERE id = $1",
-        job_id,
-    )
-
-
 async def db_store_result(
-    job_id: UUID, *, content: dict[str, Any], provider: str, cost_usd: float, pool: asyncpg.Pool
+    job_id: UUID,
+    *,
+    content: dict[str, Any],
+    provider: str,
+    cost_usd: float,
+    retry: bool = False,
+    pool: asyncpg.Pool,
 ) -> bool:
-    """Écrit le transcript, clôt le job et compte la dépense ; False s'il est déjà clos."""
+    """Écrit le transcript, clôt le job et compte la dépense ; False s'il est déjà clos.
+
+    `retry` : un essai précédent a échoué sans qu'on sache si la base l'avait validé.
+    """
     payload = json.dumps(storable(content), allow_nan=False)
     async with pool.acquire() as conn, conn.transaction():
         await db_lock_request(job_id, conn=conn)
+        # Tant que sa tâche tourne, elle seule clôt le job : « done » est donc notre essai
+        # précédent, et compter de nouveau doublerait la dépense.
+        if retry and await conn.fetchval(
+            "SELECT status = 'done' FROM transcription_jobs WHERE id = $1", job_id
+        ):
+            return True
         # `cancelled` compris : mis en pause en cours de route, le texte est payé.
         job = await conn.fetchrow(
             "UPDATE transcription_jobs SET status = 'done', provider_used = $2, "

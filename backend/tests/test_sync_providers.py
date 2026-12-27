@@ -14,7 +14,8 @@ import httpx
 import pytest
 import structlog
 
-from role_builder.db_helpers.transcription_queue import db_claim_next, db_record_launch
+from role_builder.db_helpers.transcription_launches import db_record_launch
+from role_builder.db_helpers.transcription_queue import db_claim_next
 from role_builder.services.transcription import openai_whisper
 from role_builder.services.transcription.errors import ProviderUnavailableError
 from tests.fake_assemblyai import KEY

@@ -16,6 +16,7 @@ import structlog
 
 from role_builder.config import settings
 from role_builder.db_helpers import transcription_keys as keys
+from role_builder.db_helpers import transcription_launches as launches
 from role_builder.db_helpers import transcription_queue as queue
 from role_builder.services.secret_store import get_secret_store
 from role_builder.services.transcription import assemblyai, deepgram, openai_whisper
@@ -27,6 +28,11 @@ from role_builder.services.transcription.errors import (
     ProviderJobLostError,
     ProviderUnavailableError,
     TranscriptionFailedError,
+)
+from role_builder.services.transcription.paid_write import (
+    DATABASE_DOWN,
+    PaidWorkLostError,
+    db_insist,
 )
 
 log = structlog.get_logger(__name__)
@@ -125,10 +131,10 @@ class Transcriber:
             )
         except ProviderUnavailableError as exc:
             if isinstance(exc, ProviderJobLostError):
-                await queue.db_forget_provider_job(job["id"], pool=self._pool)
+                await launches.db_forget_provider_job(job["id"], pool=self._pool)
             await self._retry_later(job, str(exc))
         except TranscriptionFailedError as exc:
-            await self._fail(job, str(exc))
+            await self._fail(job, str(exc), paid_usd=exc.billed_usd)
 
     async def _transcribe(self, job: dict[str, Any]) -> None:
         provider = PROVIDERS[job["provider"]]
@@ -141,8 +147,34 @@ class Transcriber:
         if not api_key:
             raise KeyUnreadableError("clé de transcription illisible")
 
+        launch_missed = False
+
         async def started(provider_job_id: str | None) -> None:
-            await queue.db_record_launch(job["id"], provider_job_id, pool=self._pool)
+            nonlocal launch_missed
+            if provider_job_id is None:
+                try:
+                    await launches.db_record_launch(job["id"], None, pool=self._pool)
+                except DATABASE_DOWN:
+                    # Une erreur levée ici perdrait la réponse, déjà payée. D'ici le
+                    # rattrapage, la file compte ce job parmi ceux qui se lancent.
+                    launch_missed = True
+                return
+            await db_insist(
+                lambda _: launches.db_record_launch(job["id"], provider_job_id, pool=self._pool),
+                job_id=job["id"],
+                cost_usd=None,
+                provider_job_id=provider_job_id,
+            )
+
+        async def catch_up_launch(cost_usd: float) -> None:
+            nonlocal launch_missed
+            if launch_missed:
+                await db_insist(
+                    lambda _: launches.db_record_launch(job["id"], None, pool=self._pool),
+                    job_id=job["id"],
+                    cost_usd=cost_usd,
+                )
+                launch_missed = False
 
         try:
             content = await provider.transcribe(
@@ -152,16 +184,19 @@ class Transcriber:
                 provider_job_id=job["provider_job_id"],
                 on_started=started,
             )
+            cost = provider.cost_usd(content)
+            await catch_up_launch(cost)
+            stored = await self._store(job, content, cost)
         except ProviderError as exc:
             # Sans transcript, mais dû : non compté, il échapperait au plafond mensuel.
-            if exc.billed_usd:
-                await keys.increment_spend(job["key_id"], exc.billed_usd, pool=self._pool)
+            if billed := exc.billed_usd:
+                await catch_up_launch(billed)
+                await db_insist(
+                    lambda _: keys.increment_spend(job["key_id"], billed, pool=self._pool),
+                    job_id=job["id"],
+                    cost_usd=billed,
+                )
             raise
-        cost = provider.cost_usd(content)
-        content["metadata"]["cost_estimate_usd"] = cost
-        stored = await queue.db_store_result(
-            job["id"], content=content, provider=job["provider"], cost_usd=cost, pool=self._pool
-        )
         log.info(
             "transcriber.job_done" if stored else "transcriber.duplicate_result_dropped",
             job_id=str(job["id"]),
@@ -172,6 +207,36 @@ class Transcriber:
         # Gardé plus longtemps, il est supprimé par `audio_sweeper`.
         if settings.audio_done_retention_h == 0:
             await asyncio.to_thread(audio.unlink, missing_ok=True)
+
+    async def _store(self, job: dict[str, Any], content: dict[str, Any], cost: float) -> bool:
+        content["metadata"]["cost_estimate_usd"] = cost
+        try:
+            return await db_insist(
+                lambda retry: queue.db_store_result(
+                    job["id"],
+                    content=content,
+                    provider=job["provider"],
+                    cost_usd=cost,
+                    retry=retry,
+                    pool=self._pool,
+                ),
+                job_id=job["id"],
+                cost_usd=cost,
+            )
+        except PaidWorkLostError:
+            raise
+        except Exception as exc:
+            # Définitif : chaque nouvel essai paierait un texte que la base refusera encore.
+            # Première ligne seulement : la suite cite la ligne refusée, transcript compris.
+            log.error(
+                "transcriber.result_refused",
+                job_id=str(job["id"]),
+                error=type(exc).__name__,
+                reason=str(exc).partition("\n")[0][:200],
+            )
+            failure = TranscriptionFailedError("transcript reçu, mais impossible à enregistrer")
+            failure.billed_usd = cost
+            raise failure from None
 
     async def _retry_later(self, job: dict[str, Any], reason: str) -> None:
         if job["attempts"] + 1 >= MAX_ATTEMPTS:
@@ -185,9 +250,17 @@ class Transcriber:
             job["id"], error=reason, delay_s=delay_s, count_attempt=True, pool=self._pool
         )
 
-    async def _fail(self, job: dict[str, Any], reason: str) -> None:
+    async def _fail(self, job: dict[str, Any], reason: str, *, paid_usd: float = 0.0) -> None:
         log.warning("transcriber.job_failed", job_id=str(job["id"]), reason=reason)
-        await queue.db_fail(job["id"], error=reason, pool=self._pool)
+        if not paid_usd:
+            await queue.db_fail(job["id"], error=reason, pool=self._pool)
+            return
+        # Non enregistré, l'échec ferait renvoyer l'audio, et le payer encore.
+        await db_insist(
+            lambda _: queue.db_fail(job["id"], error=reason, pool=self._pool),
+            job_id=job["id"],
+            cost_usd=paid_usd,
+        )
 
 
 def _audio_file(path: str) -> Path:
