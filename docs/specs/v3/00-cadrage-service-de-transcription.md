@@ -54,20 +54,38 @@ maître comme vidéo. Une seule chose à suivre.
 Un statut binaire avait été écarté pour une raison précise : une vidéo morte qui ne basculerait
 jamais empêcherait le maître de terminer, et l'appelant interrogerait indéfiniment.
 
-### 4. Webhook optionnel, déclencheur choisi dans la requête
+### 4. Rappel optionnel en fin de travail, sans contenu
 
-La requête porte l'URL **et** ce dont on veut être rappelé : **à chaque vidéo prête**, **à l'état
-terminal du maître**, ou **les deux**.
+> **Révisé le 2026-12-27 (décision de l'architecte).** Remplace le choix du déclencheur (« à chaque
+> vidéo », « à la fin » ou « les deux »). Pas encore développé.
 
-Pour une vidéo seule, les deux déclencheurs tombent au même instant : le choix n'a de sens que
-sur une chaîne.
+La demande peut porter une **URL de rappel**, en MCP comme en REST. `roles` l'appelle **une fois le
+travail entier terminé**, réussi ou non : une chaîne donne un seul rappel, pas un par vidéo.
 
-### 5. Le webhook est rejoué jusqu'au HTTP 200
+- **Aucun contenu** n'est envoyé : le client retrouve lui-même quel travail vient de finir.
+- S'il le veut, il met **`{id}`** dans l'URL : `roles` le remplace par l'id du travail.
+- Il peut fournir des **headers**, renvoyés tels quels, et un **secret HMAC**. Avec ce secret,
+  `roles` signe la **date et l'URL** de l'appel, faute de contenu à signer ; la date permet au client
+  de refuser un ancien appel rejoué.
+- **Toutes les adresses sont acceptées**, réseau privé compris : le client est responsable de celle
+  qu'il donne. Conséquence assumée : toute personne qui peut soumettre un travail peut faire appeler
+  par le backend un service interne qu'il sait joindre.
+- URL, headers et secret ne sont gardés que **le temps des travaux et du rappel**. Headers et secret
+  sont chiffrés en base, car ils peuvent donner un accès.
 
-Backoff **1, 2, 4, 8, … jusqu'à 256 minutes** — soit **8 h 31 de tentatives sur 9 appels**.
+### 5. Le rappel est rejoué jusqu'au HTTP 200, puis abandonné
 
-Conséquence assumée : il faut une **file de notifications persistante** dans le module. Le webhook
-n'est pas un confort, il porte une garantie.
+Toute autre réponse que 200, ou l'absence de réponse, provoque un nouvel essai après **1 minute**,
+puis le délai double : **1, 2, 4, 8, … jusqu'à 256 minutes**, soit un premier appel et **9 nouveaux
+essais sur 8 h 31**. Ensuite, le rappel est **abandonné**, et cet état reste visible (décidé le
+2026-12-27).
+
+**Chaque étape est écrite en base** : demande reçue, travail terminé, rappel envoyé ou abandonné. La
+demande et son rappel sont stockés avant l'acquittement. Un redémarrage reprend donc là où la base en
+est.
+
+Conséquence assumée : une panne entre le 200 du client et son écriture en base provoque un second
+appel. Le client doit le tolérer.
 
 ### 6. Trois couches, à ne pas mélanger
 
@@ -316,7 +334,7 @@ La réponse change tout ce qui vient ensuite, y compris le sort des trois epics 
 | Sujet | Pourquoi ça compte |
 |---|---|
 | **L'ordre d'arrivée face à une chaîne de 300 vidéos** | posé deux fois, non tranché. Si les 300 entrent dans la file à l'arrivée, une vidéo soumise une minute après attend des heures. Décide aussi de la forme de la table de travail : 300 lignes d'un coup, ou un maître qui engendre au fil de l'eau |
-| **Le palier de 256 min** | on s'arrête après, ou on y reste indéfiniment ? Décide si un appelant mort fait accumuler du travail à notifier sans fin |
+| ~~**Le palier de 256 min**~~ | **Réglé le 2026-12-27 : on abandonne après** (décision 5) |
 | **Le veilleur** | après combien de temps un travail pris est-il déclaré mort, et le rejoue-t-on ou l'échoue-t-on ? |
 | **MCP et REST** | le même contrat exposé deux fois, ou deux surfaces distinctes ? Deux contrats à publier, deux modèles d'authentification |
 | **Le pooling polymorphe** | une seule API qui rend deux formes selon la nature de l'id est une source classique de bugs côté client : champ discriminant, ou deux routes ? |
