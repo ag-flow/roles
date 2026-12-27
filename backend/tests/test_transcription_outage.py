@@ -42,7 +42,28 @@ async def database(
         yield database
 
 
-def _after_answer(services: Services, provider: str, then: Callable[[], None]) -> None:
+@pytest.fixture
+def search_over(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """Posé quand la file a fini de chercher des vidéos.
+
+    Elle cherche encore quand la première est déjà en route : une panne provoquée à cet
+    instant tomberait, une fois sur dix, sur la recherche et non sur l'écriture visée.
+    """
+    over = asyncio.Event()
+    search = Transcriber.start_ready_jobs
+
+    async def tracked(self: Transcriber) -> None:
+        over.clear()
+        await search(self)
+        over.set()
+
+    monkeypatch.setattr(Transcriber, "start_ready_jobs", tracked)
+    return over
+
+
+def _after_answer(
+    services: Services, provider: str, search_over: asyncio.Event, then: Callable[[], None]
+) -> None:
     """Appelle `then` juste après la première réponse payante du service."""
     name = {"openai-whisper": "openai"}.get(provider, provider)
     fake: Callable[[httpx.Request], Awaitable[httpx.Response]] = getattr(services, name)
@@ -54,6 +75,7 @@ def _after_answer(services: Services, provider: str, then: Callable[[], None]) -
         response = await fake(request)
         if not done and paid in (None, request.url.path):
             done = True
+            await search_over.wait()
             then()
         return response
 
@@ -76,6 +98,7 @@ async def _until(condition: Callable[[], bool]) -> None:
 async def test_text_received_during_an_outage_is_stored_and_paid_once(
     pool: asyncpg.Pool,
     database: CuttableDatabase,
+    search_over: asyncio.Event,
     services: Services,
     tmp_path: Path,
     provider: str,
@@ -87,7 +110,7 @@ async def test_text_received_during_an_outage_is_stored_and_paid_once(
     }[provider]
     key_id = await add_key(pool, provider=provider)
     job_id = await add_video(pool, tmp_path)
-    _after_answer(services, provider, database.cut)
+    _after_answer(services, provider, search_over, database.cut)
     transcriber = await _start(database)
     await _until(lambda: database.refused >= 3)
     # Pendant la coupure, le job reste à cette tâche, et l'audio sur le disque.
@@ -95,6 +118,9 @@ async def test_text_received_during_an_outage_is_stored_and_paid_once(
     assert len(files_in(tmp_path)) == 1
 
     database.restore()
+    # Une connexion inactive pendant la coupure peut être rendue morte par le pool. En service,
+    # `run_loop` recommence ; ici, la recherche ne passe qu'une fois.
+    await database.pool.expire_connections()
     await transcriber.start_ready_jobs()
     await transcriber.wait_running()
 
@@ -112,6 +138,7 @@ async def test_text_received_during_an_outage_is_stored_and_paid_once(
 async def test_answer_lost_after_the_commit_is_not_counted_twice(
     pool: asyncpg.Pool,
     database: CuttableDatabase,
+    search_over: asyncio.Event,
     services: Services,
     tmp_path: Path,
     provider: str,
@@ -128,7 +155,7 @@ async def test_answer_lost_after_the_commit_is_not_counted_twice(
     job_id = await add_video(pool, tmp_path)
     if silent:
         services.deepgram.utterances = []
-    _after_answer(services, provider, lambda: database.lose_answer_of_commit(rank))
+    _after_answer(services, provider, search_over, lambda: database.lose_answer_of_commit(rank))
 
     with structlog.testing.capture_logs() as logs:
         await work(database.pool)
@@ -145,6 +172,7 @@ async def test_answer_lost_after_the_commit_is_not_counted_twice(
 async def test_connection_gone_silent_is_replaced(
     pool: asyncpg.Pool,
     database: CuttableDatabase,
+    search_over: asyncio.Event,
     services: Services,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -152,7 +180,7 @@ async def test_connection_gone_silent_is_replaced(
     monkeypatch.setattr(paid_write, "ATTEMPT_S", 0.3)
     key_id = await add_key(pool, provider="deepgram")
     job_id = await add_video(pool, tmp_path)
-    _after_answer(services, "deepgram", database.freeze)
+    _after_answer(services, "deepgram", search_over, database.freeze)
 
     async with asyncio.timeout(10):
         await work(database.pool)
@@ -163,7 +191,11 @@ async def test_connection_gone_silent_is_replaced(
 
 
 async def test_partly_paid_audio_is_counted_once_when_put_back(
-    pool: asyncpg.Pool, database: CuttableDatabase, tmp_path: Path, services: Services
+    pool: asyncpg.Pool,
+    database: CuttableDatabase,
+    search_over: asyncio.Event,
+    tmp_path: Path,
+    services: Services,
 ) -> None:
     """OpenAI facture chaque morceau : le deuxième en panne, le premier reste dû."""
     key_id = await add_key(pool, provider="openai-whisper")
@@ -171,6 +203,7 @@ async def test_partly_paid_audio_is_counted_once_when_put_back(
 
     async def half(*_: Any, on_started: Callable[[None], Awaitable[None]], **__: Any) -> None:
         await on_started(None)
+        await search_over.wait()
         database.lose_answer_of_commit(1)
         error = ProviderUnavailableError("OpenAI indisponible")
         error.billed_usd = 0.18
@@ -206,13 +239,17 @@ async def test_refused_text_that_can_be_read_again_is_not_given_up(
 
 
 async def test_silent_video_paid_during_an_outage_is_not_sent_again(
-    pool: asyncpg.Pool, database: CuttableDatabase, services: Services, tmp_path: Path
+    pool: asyncpg.Pool,
+    database: CuttableDatabase,
+    search_over: asyncio.Event,
+    services: Services,
+    tmp_path: Path,
 ) -> None:
     key_id = await add_key(pool, provider="deepgram")
     job_id = await add_video(pool, tmp_path)
     deepgram = services.deepgram
     deepgram.utterances = []
-    _after_answer(services, "deepgram", database.cut)
+    _after_answer(services, "deepgram", search_over, database.cut)
     transcriber = await _start(database)
     await _until(lambda: database.refused >= 3)
 
@@ -255,6 +292,7 @@ async def test_text_the_database_refuses_is_neither_retried_nor_sent_again(
 async def test_endless_outage_is_given_up_with_its_cost(
     pool: asyncpg.Pool,
     database: CuttableDatabase,
+    search_over: asyncio.Event,
     services: Services,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -262,7 +300,7 @@ async def test_endless_outage_is_given_up_with_its_cost(
     monkeypatch.setattr(paid_write, "GIVE_UP_S", 0.3)
     await add_key(pool, provider="deepgram")
     job_id = await add_video(pool, tmp_path)
-    _after_answer(services, "deepgram", database.cut)
+    _after_answer(services, "deepgram", search_over, database.cut)
 
     with structlog.testing.capture_logs() as logs:
         transcriber = await _start(database)
@@ -277,6 +315,7 @@ async def test_endless_outage_is_given_up_with_its_cost(
 async def test_shutdown_does_not_wait_for_the_database(
     pool: asyncpg.Pool,
     database: CuttableDatabase,
+    search_over: asyncio.Event,
     services: Services,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -284,7 +323,7 @@ async def test_shutdown_does_not_wait_for_the_database(
     monkeypatch.setattr(paid_write, "FIRST_DELAY_S", 60)
     await add_key(pool, provider="deepgram")
     await add_video(pool, tmp_path)
-    _after_answer(services, "deepgram", database.cut)
+    _after_answer(services, "deepgram", search_over, database.cut)
     stop = asyncio.Event()
 
     with structlog.testing.capture_logs() as logs:
